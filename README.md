@@ -15,16 +15,16 @@ npm ci
 npm start
 ```
 
-Open <http://127.0.0.1:4180>. An invented flat opens first. To try detection, run `node bin/housing-kit.js sample sample.ply`, import that file, choose **Detect floor plan** and review the result.
+Open <http://127.0.0.1:4180>. An invented flat opens first. To try detection, run `node bin/housing-kit.ts sample sample.ply`, import that file, choose **Detect floor plan** and review the result.
 
 After `npm run build` you can also open `dist/index.html` directly, without a server.
 
 | Component | What works | Boundary |
 | --- | --- | --- |
-| `src/detect.js` | Rooms, straight and angled walls, doors, windows and ceiling heights from GLB, OBJ or PLY | Fixed geometric rules, not a trained model. Needs a 3D scan. Photos and video are stored for reference only. |
-| `src/app.js` | Projects, file index, editable plan, furniture layouts, 3D view, and SVG, GLB and JSON export | One browser on one device. No accounts, sync or sharing. |
+| `src/detect.ts` | Rooms, straight and angled walls, doors, windows and ceiling heights from GLB, OBJ or PLY | Fixed geometric rules, not a trained model. Needs a 3D scan. Photos and video are stored for reference only. |
+| `src/app.ts` | Projects, file index, editable plan, furniture layouts, 3D view, and SVG, GLB and JSON export | One browser on one device. No accounts, sync or sharing. |
 | `src/guide.html` | Printable filming guide with camera positions for each room | Suggested positions only. It does not record or scan. |
-| `bin/housing-kit.js` | Detection without a browser, and a check against rooms with known sizes | The check uses clean, invented rooms. It does not predict accuracy on your scan. |
+| `bin/housing-kit.ts` | Detection without a browser, and a check against rooms with known sizes | The check uses clean, invented rooms. It does not predict accuracy on your scan. |
 
 Do not use a plan for construction. Compare the main dimensions with a tape measure first.
 
@@ -45,7 +45,7 @@ A project holds up to 100 rooms. Use one project per floor.
 ## Use the command line
 
 ```sh
-node bin/housing-kit.js detect scan.glb --up Z --units m --out plan.json --svg plan.svg
+node bin/housing-kit.ts detect scan.glb --up Z --units m --out plan.json --svg plan.svg
 ```
 
 This prints each room and any warnings. `--up` is `Y` (default) or `Z`. `--units` is `m` (default), `cm`, `mm`, `ft` or `in`. Open `plan.json` from the project menu to edit it. Existing files are never overwritten.
@@ -84,7 +84,7 @@ The app saves projects and copies of imported files in this browser. Clearing si
 
 ## Develop
 
-`npm test` checks detection and the command line. For the browser checks, run `npx playwright install chromium` once, then `npm run test:browser`. Both use invented rooms.
+The source is TypeScript that Node.js runs directly, with no compile step. `npm run typecheck` checks the types and `npm test` checks detection and the command line. For the browser checks, run `npx playwright install chromium` once, then `npm run test:browser`. Both use invented rooms.
 
 ## Contributing and distribution
 

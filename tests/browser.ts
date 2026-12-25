@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium, devices } from "playwright";
-import { furnished as furnishedScan, ply } from "../src/samples.js";
+import type { GuideIndex, Project } from "../src/model.ts";
+import { furnished as furnishedScan, ply } from "../src/samples.ts";
 const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
 const url = new URL("../dist/index.html", import.meta.url).href;
-const file = (name, body) => ({
+const file = (name: string, body: string | Buffer) => ({
   name,
   mimeType: "application/octet-stream",
   buffer: Buffer.from(body),
@@ -45,15 +46,16 @@ end_header
 try {
   const p = await browser.newPage({ offline: true });
   p.setDefaultTimeout(6000);
-  const errors = [];
+  const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
   p.on("request", (r) => {
     if (/^https?:/.test(r.url())) errors.push(r.url());
   });
-  const click = (q) => p.click(q),
-    action = (a) => click(`[data-do="${a}"]`),
-    upload = (f) => p.setInputFiles("#pick", f);
-  async function download(a) {
+  const text = async (q: string) => (await p.textContent(q)) || "";
+  const click = (q: string) => p.click(q),
+    action = (a: string) => click(`[data-do="${a}"]`),
+    upload = (f: typeof obj | (typeof obj)[]) => p.setInputFiles("#pick", f);
+  async function download(a: string) {
     if (a !== "transfer") await click("#export");
     const pending = p.waitForEvent("download");
     await action(a);
@@ -63,8 +65,8 @@ try {
   await action("new");
   await upload([obj, points, file("bad.glb", "not binary glTF")]);
   await p.waitForSelector("canvas");
-  assert.match(await p.textContent("[role=alert]"), /bad.glb/);
-  assert.match(await p.textContent("#panel"), /4 × 3 × 2.5/);
+  assert.match(await text("[role=alert]"), /bad.glb/);
+  assert.match(await text("#panel"), /4 × 3 × 2.5/);
   await action("derive");
   await p.fill("dialog [name=name]", "Studio");
   await click("dialog form button");
@@ -87,7 +89,9 @@ try {
   await click("#capture");
   await action("recorded");
   const index = await download("transfer");
-  assert.deepEqual(JSON.parse(index).rooms[0].files, ["original.obj"]);
+  assert.deepEqual((JSON.parse(String(index)) as GuideIndex).rooms[0].files, [
+    "original.obj",
+  ]);
   const guide = await browser.newPage({ offline: true });
   await guide.goto(new URL("guide.html", url).href);
   await guide.setInputFiles("#open", file("index.json", index));
@@ -98,7 +102,7 @@ try {
   await guide.close();
   await click("#plan");
   await action("add:Desk");
-  const rect = await p.locator("[data-item]").boundingBox();
+  const rect = (await p.locator("[data-item]").boundingBox())!;
   const pixelsPerMetre = await p
     .locator("[data-room] polygon")
     .evaluate((el) => el.getBoundingClientRect().width / 4);
@@ -112,7 +116,7 @@ try {
   assert.ok(Math.abs(Number(await p.inputValue("[name=x]")) - 2.6) < 0.01);
   await action("rotate");
   await action("duplicate");
-  assert.match(await p.textContent(".warn"), /Overlaps/);
+  assert.match(await text(".warn"), /Overlaps/);
   await click("#undo");
   await action("copy");
   await action("group:0");
@@ -120,7 +124,10 @@ try {
   await p.selectOption("#layout", "0");
   assert.equal(await p.locator("[data-item]").count(), 1);
   const project = await download("json");
-  assert.equal(JSON.parse(project).layouts[0].items[0].angle, 90);
+  assert.equal(
+    (JSON.parse(String(project)) as Project).layouts[0].items[0].angle,
+    90,
+  );
   const furnished = await download("glb");
   assert.ok(furnished.includes("Desk"));
   await action("clean");
@@ -149,7 +156,7 @@ try {
   await click("#project");
   await p.locator("dialog button").filter({ hasText: "Garden flat" }).click();
   assert.equal(await p.locator("[data-room]").count(), 5);
-  // Detection against the known dimensions in test-scan.js
+  // Detection against the known dimensions in samples.ts
   await click("#project");
   await click('dialog [data-do="new"]');
   await upload(file("furnished.ply", ply(furnishedScan())));
@@ -158,10 +165,10 @@ try {
   await p
     .getByText("2 rooms · 2 doors · 2 windows")
     .waitFor({ timeout: 30000 });
-  assert.match(await p.textContent("dialog"), /hide 1 wall area/);
+  assert.match(await text("dialog"), /hide 1 wall area/);
   await action("adopt:replace");
-  const detected = JSON.parse(await download("json"));
-  const near = (actual, expected, slack = 0.04) =>
+  const detected: Project = JSON.parse(String(await download("json")));
+  const near = (actual: number, expected: number, slack = 0.04) =>
     assert.ok(
       Math.abs(actual - expected) <= slack,
       `${actual} is not within ${slack} of ${expected}`,
@@ -174,16 +181,16 @@ try {
   near(bedroom.w, 3.2);
   near(bedroom.h, 2.5);
   near(bedroom.height, 2.4);
-  assert.equal(living.shape.length, 6);
-  assert.equal(bedroom.shape.length, 5);
+  assert.equal(living.shape?.length, 6);
+  assert.equal(bedroom.shape?.length, 5);
   assert.ok(
-    living.shape.some(
+    living.shape?.some(
       ([u, v]) => Math.abs(u * 5 - 3) < 0.05 && Math.abs(v * 4 - 2.5) < 0.05,
     ),
   );
-  const openings = detected.rooms.flatMap((r) => r.openings);
-  const sash = living.openings.find((o) => o.kind === "window");
-  const slanted = bedroom.openings.find((o) => o.kind === "window");
+  const openings = detected.rooms.flatMap((r) => r.openings || []);
+  const sash = living.openings!.find((o) => o.kind === "window")!;
+  const slanted = bedroom.openings!.find((o) => o.kind === "window")!;
   near(slanted.width, 0.7);
   near(sash.width, 1.5);
   near(sash.base, 0.9);
@@ -199,7 +206,7 @@ try {
   const model = await download("glb");
   await upload(file("detected.glb", model));
   await p.getByText("detected.glb", { exact: true }).first().waitFor();
-  const size = (await p.locator("#panel h2").nth(1).textContent())
+  const size = (await p.locator("#panel h2").nth(1).textContent())!
     .split(" × ")
     .map(Number);
   // Outer wall thickness and the floor slab add to the room dimensions.
@@ -214,7 +221,7 @@ try {
   await p.getByText("window 1.2 m").waitFor({ state: "attached" });
   await p.fill("[name=width]", "9");
   await click("#panel form button");
-  assert.match(await p.textContent("[role=alert]"), /does not fit/);
+  assert.match(await text("[role=alert]"), /does not fit/);
   await action("removeGap");
   assert.equal(await p.locator("[data-opening]").count(), 3);
   await action("addGap:window");

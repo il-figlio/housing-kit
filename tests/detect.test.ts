@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { reconstruct } from "../src/detect.js";
+import { reconstruct } from "../src/detect.ts";
 import {
   area,
   core,
@@ -10,25 +10,27 @@ import {
   readProject,
   ringArea,
   validate,
-} from "../src/model.js";
-import { plan } from "../src/plan.js";
-import { roomScan } from "../src/samples.js";
+  type Room,
+} from "../src/model.ts";
+import type { Point } from "../src/outline.ts";
+import { plan } from "../src/plan.ts";
+import { roomScan, type Hole } from "../src/samples.ts";
 
-const project = (rooms) => validate({ ...home("Test"), rooms });
+const project = (rooms: Room[]) => validate({ ...home("Test"), rooms });
 const TAU = Math.PI * 2;
 
 // Compare shapes in whichever quarter turn detection settled on.
-function matches(room, ring, slack) {
+function matches(room: Room, ring: Point[], slack: number) {
   const found = outline(room);
   assert.equal(found.length, ring.length, JSON.stringify(found));
-  const lengths = (r) =>
+  const lengths = (r: Point[]) =>
       r.map((p, i) => {
         const q = r[(i + 1) % r.length];
         return Math.hypot(q[0] - p[0], q[1] - p[1]);
       }),
-    bends = (r) =>
+    bends = (r: Point[]) =>
       r.map((p, i) => {
-        const a = r.at(i - 1),
+        const a = r.at(i - 1)!,
           b = r[(i + 1) % r.length],
           turn =
             Math.atan2(b[1] - p[1], b[0] - p[0]) -
@@ -58,7 +60,7 @@ function matches(room, ring, slack) {
   );
 }
 
-const chamfer = (degrees, length) => {
+const chamfer = (degrees: number, length: number): Point[] => {
   const dx = Math.sin((degrees * Math.PI) / 180) * length,
     dz = Math.cos((degrees * Math.PI) / 180) * length;
   return [
@@ -87,7 +89,7 @@ for (const [degrees, length] of [
   });
 
 test("keeps a corridor that widens along an angled wall", () => {
-  const ring = [
+  const ring: Point[] = [
     [0, 0],
     [1.6, 0],
     [1.6, 1.7],
@@ -102,7 +104,7 @@ test("keeps a corridor that widens along an angled wall", () => {
 });
 
 test("keeps a four-sided room with one angled wall", () => {
-  const ring = [
+  const ring: Point[] = [
       [0, 0],
       [4, 0],
       [3, 3],
@@ -113,7 +115,7 @@ test("keeps a four-sided room with one angled wall", () => {
 });
 
 test("adds no angled walls to square rooms at any scan heading", () => {
-  const ring = [
+  const ring: Point[] = [
     [0, 0],
     [4.2, 0],
     [4.2, 2],
@@ -131,10 +133,11 @@ test("adds no angled walls to square rooms at any scan heading", () => {
 
 test("finds a window and a door in angled walls", () => {
   const ring = chamfer(30, 2.4);
-  for (const [hole, kind, width] of [
+  const cases: [Hole, string, number][] = [
     [[0.5, 1.7, 0.9, 2], "window", 1.2],
     [[1.2, 2.05, -1, 2.05], "door", 0.85],
-  ]) {
+  ];
+  for (const [hole, kind, width] of cases) {
     const { rooms } = reconstruct(roomScan(ring, { 2: [hole] })),
       [found, ...rest] = rooms[0].openings;
     assert.deepEqual(rest, []);
@@ -168,7 +171,7 @@ test("places labels and furniture inside an angled room", () => {
 
 test("rejects a project whose shape is not an outline", () => {
   const d = project(reconstruct(roomScan(chamfer(45, 1))).rooms);
-  for (const shape of [
+  const shapes: Point[][] = [
     [
       [0, 0],
       [1, 1],
@@ -178,7 +181,8 @@ test("rejects a project whose shape is not an outline", () => {
       [2, 0],
       [1, 1],
     ],
-  ]) {
+  ];
+  for (const shape of shapes) {
     const copy = structuredClone(d);
     copy.rooms[0].shape = shape;
     assert.throws(() => readProject(copy), /Invalid room shape/);

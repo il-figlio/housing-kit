@@ -18,5 +18,8 @@ The source includes dependency declarations and a lockfile, not installed packag
 | esbuild | 0.25.12 | MIT |
 | playwright | 1.65.1 | Apache-2.0 |
 | prettier | 3.6.2 | MIT |
+| typescript | 5.9.3 | Apache-2.0 |
+| @types/node | 24.19.5 | MIT |
+| @types/three | 0.170.0 | MIT |
 
 Browsers downloaded by Playwright keep their own licenses and are not part of this distribution.

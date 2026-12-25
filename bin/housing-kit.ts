@@ -10,11 +10,19 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { reconstruct, samples } from "../src/detect.js";
-import { area, edges, home, ringArea, validate } from "../src/model.js";
-import { plan } from "../src/plan.js";
-import { cases, furnished, ply } from "../src/samples.js";
-import { dispose, scan } from "../src/scene.js";
+import { reconstruct, samples } from "../src/detect.ts";
+import {
+  area,
+  edges,
+  home,
+  ringArea,
+  validate,
+  type OpeningKind,
+  type Room,
+} from "../src/model.ts";
+import { plan } from "../src/plan.ts";
+import { cases, furnished, ply } from "../src/samples.ts";
+import { dispose, scan } from "../src/scene.ts";
 
 const usage = `Usage:
   housing-kit detect SCAN [--up Y|Z] [--units m|cm|mm|ft|in] [--out plan.json] [--svg plan.svg]
@@ -24,29 +32,37 @@ const usage = `Usage:
 detect  finds rooms, doors and windows in a GLB, OBJ or PLY scan
 check   measures detection on invented rooms with known sizes and writes receipts
 sample  writes an invented furnished scan to try`;
-const units = { m: 1, cm: 0.01, mm: 0.001, ft: 0.3048, in: 0.0254 };
+type Options = { up?: string; units?: string; out?: string; svg?: string };
+const units: Record<string, number> = {
+  m: 1,
+  cm: 0.01,
+  mm: 0.001,
+  ft: 0.3048,
+  in: 0.0254,
+};
 
 class Usage extends Error {}
 const version = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url)),
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
 // Refuse a bad destination before the slow part, and never overwrite.
-function fresh(path) {
+function fresh(path?: string) {
   if (!path) return;
   if (existsSync(path)) throw new Usage(`${path} already exists.`);
   if (!existsSync(dirname(path)))
     throw new Usage(`Folder ${dirname(path)} does not exist.`);
 }
-const save = (path, body) => writeFileSync(path, body, { flag: "wx" });
-const openings = (rooms, kind) =>
-  rooms.flatMap((r) => r.openings).filter((o) => o.kind === kind).length;
-const slanted = (rooms) =>
+const save = (path: string, body: string | Buffer) =>
+  writeFileSync(path, body, { flag: "wx" });
+const openings = (rooms: Room[], kind: OpeningKind) =>
+  rooms.flatMap((r) => r.openings || []).filter((o) => o.kind === kind).length;
+const slanted = (rooms: Room[]) =>
   rooms
     .flatMap(edges)
     .filter((e) => Math.min(Math.abs(e.dx), Math.abs(e.dz)) > 0.05).length;
 
 // Detection only needs shapes, and Node cannot decode a scan's images.
-function withoutImages(bytes) {
+function withoutImages(bytes: Buffer<ArrayBuffer>) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   if (bytes.length < 20 || view.getUint32(0, true) !== 0x46546c67) return bytes;
   const end = 20 + view.getUint32(12, true),
@@ -66,11 +82,11 @@ function withoutImages(bytes) {
   return Buffer.concat([head, body, bytes.subarray(end)]);
 }
 
-async function detect(path, options) {
+async function detect(path: string, options: Options) {
   const scale = units[options.units || "m"],
     axis = (options.up || "Y").toUpperCase();
   if (!scale) throw new Usage("Units are m, cm, mm, ft or in.");
-  if (!["Y", "Z"].includes(axis)) throw new Usage("The up axis is Y or Z.");
+  if (axis !== "Y" && axis !== "Z") throw new Usage("The up axis is Y or Z.");
   if (!existsSync(path) || !statSync(path).isFile())
     throw new Usage(`${path} is not a file.`);
   fresh(options.out);
@@ -85,7 +101,8 @@ async function detect(path, options) {
   dispose(group);
   const { rooms, notes } = reconstruct(points),
     project = validate({ ...home(basename(path).slice(0, 120)), rooms });
-  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const count = (n: number, word: string) =>
+    `${n} ${word}${n === 1 ? "" : "s"}`;
   for (const r of rooms) {
     const parts = [
       count(openings([r], "door"), "door"),
@@ -102,7 +119,7 @@ async function detect(path, options) {
   if (options.svg) save(options.svg, plan(project));
 }
 
-function check(options) {
+function check(options: Options) {
   const run = randomUUID().slice(0, 8),
     dir = options.out || join("runs", run),
     file = join(dir, "receipts.jsonl");
@@ -112,18 +129,18 @@ function check(options) {
   for (const c of cases) {
     const points = c.scan(),
       started = new Date(),
-      list = [];
-    let error = null,
-      rooms = [];
+      list: { id: string; kind: string; ok: boolean; detail: string }[] = [];
+    let error: string | null = null,
+      rooms: Room[] = [];
     try {
       rooms = reconstruct(points).rooms;
       validate({ ...home("Check"), rooms });
     } catch (e) {
-      error = e.message;
+      error = (e as Error).message;
       rooms = [];
     }
-    const seconds = (Date.now() - started) / 1000,
-      expect = (id, actual, wanted, slack = 0) =>
+    const seconds = (Date.now() - started.getTime()) / 1000,
+      expect = (id: string, actual: number, wanted: number, slack = 0) =>
         list.push({
           id,
           kind: "measure",
@@ -197,7 +214,7 @@ try {
       },
     });
   } catch (e) {
-    throw new Usage(e.message);
+    throw new Usage((e as Error).message);
   }
   const { values, positionals } = parsed,
     [command, path, ...extra] = positionals;
@@ -211,6 +228,6 @@ try {
     console.log(`Wrote ${path}. It is invented, with metres and Y up.`);
   } else throw new Usage(usage);
 } catch (e) {
-  console.error(e.message);
+  console.error((e as Error).message);
   process.exitCode = e instanceof Usage ? 2 : 1;
 }

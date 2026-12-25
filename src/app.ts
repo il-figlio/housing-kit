@@ -16,30 +16,48 @@ import {
   edges,
   opening,
   openingKinds,
-} from "./model.js";
-import { plan, esc } from "./plan.js";
-import { samples, reconstruct } from "./detect.js";
-import { preview, exportModel, sceneModel, scan, dispose } from "./scene.js";
+  type Axis,
+  type Edge,
+  type GuideEntry,
+  type GuideIndex,
+  type IndexedFile,
+  type Item,
+  type Opening,
+  type OpeningKind,
+  type Project,
+  type Room,
+} from "./model.ts";
+import { plan, esc } from "./plan.ts";
+import { samples, reconstruct, type DetectedRoom } from "./detect.ts";
+import { preview, exportModel, sceneModel, scan, dispose } from "./scene.ts";
 
-const $ = (q) => document.querySelector(q),
+type Blobs = Map<string, File>;
+type Saved = { data: Project; files: Blobs; updated: number };
+type Mode = "plan" | "model" | "capture" | "source";
+// Values read from a form. validate() checks them before they are kept.
+type Values = Record<string, any>;
+
+const $ = <E extends HTMLElement = HTMLElement>(q: string) =>
+    document.querySelector<E>(q)!,
+  chosen = (e: Event) => (e.target as HTMLInputElement).value,
   stage = $("#stage"),
   panel = $("#panel"),
   library = $("#library"),
-  dialog = $("dialog");
+  dialog = $<HTMLDialogElement>("dialog");
 let data = example(),
   key = id(),
-  files = new Map(),
-  undo = [],
-  mode = "plan",
+  files: Blobs = new Map(),
+  undo: { data: Project; files: Blobs }[] = [],
+  mode: Mode = "plan",
   selected = "",
   fileId = "",
   focus = "",
   filter = "",
-  cleanup,
+  cleanup: (() => void) | null = null,
   revision = 0,
-  db,
-  notice,
-  found;
+  db: IDBDatabase | null = null,
+  notice: ReturnType<typeof setTimeout> | undefined,
+  found: { file: string; rooms: DetectedRoom[] } | undefined;
 const layout = () => data.layouts[data.active],
   item = () => layout()?.items.find((i) => i.id === selected),
   gap = () => {
@@ -48,37 +66,37 @@ const layout = () => data.layouts[data.active],
   },
   asset = () => data.files.find((f) => f.id === fileId),
   target = () => data.rooms.find((r) => r.id === focus) || data.rooms[0];
-const btn = (action, label, cls = "") =>
+const btn = (action: string, label: string, cls = "") =>
   `<button class="${cls}" data-do="${action}">${esc(label)}</button>`;
-const opt = (v, s, active) =>
+const opt = (v: unknown, s: string, active: unknown) =>
   `<option value="${esc(v)}" ${v === active ? "selected" : ""}>${esc(s)}</option>`;
-const field = (k, label, v, type = "text") =>
+const field = (k: string, label: string, v: unknown, type = "text") =>
   `<label>${label}<input name="${k}" type="${type}" value="${esc(v)}" step="any" maxlength="120" required></label>`;
-const dims = (o, fields) =>
+const dims = (o: Values, fields: Record<string, string>) =>
   `<div class="grid">${Object.entries(fields)
     .map(([k, s]) => field(k, s, round(o[k]), "number"))
     .join("")}</div>`;
-const choices = (value, empty) =>
+const choices = (value: string, empty: string) =>
   opt("", empty, value) +
   data.rooms.map((r) => opt(r.id, r.name, value)).join("");
-const notes = (o) =>
+const notes = (o: { notes?: string }) =>
   `<label>Notes<textarea name="notes" rows="2">${esc(o.notes || "")}</textarea></label>`;
-const form = (body, text = "Apply changes") =>
+const form = (body: string, text = "Apply changes") =>
   `<form>${body}<button class="primary wide">${text}</button></form>`;
-function message(text) {
+function message(text: string) {
   const a = $("[role=alert]");
   a.hidden = false;
   a.textContent = text;
   clearTimeout(notice);
   notice = setTimeout(() => (a.hidden = true), 6000);
 }
-function modal(content) {
+function modal(content: string) {
   dialog.innerHTML =
     '<button aria-label="Close" class="close" data-do="close">×</button>' +
     content;
   if (!dialog.open) dialog.showModal();
 }
-function download(name, content, type) {
+function download(name: string, content: BlobPart, type: string) {
   const a = document.createElement("a");
   a.download = name;
   a.href = URL.createObjectURL(new Blob([content], { type }));
@@ -87,9 +105,9 @@ function download(name, content, type) {
 }
 
 // Store browser-local files alongside the project. JSON backups deliberately exclude them.
-function storage(op) {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("homes", "readwrite"),
+function storage<T>(op: (store: IDBObjectStore) => IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    const tx = db!.transaction("homes", "readwrite"),
       request = op(tx.objectStore("homes"));
     tx.oncomplete = () => resolve(request.result);
     tx.onabort = () => reject(tx.error);
@@ -105,7 +123,7 @@ async function save() {
     const attached = new Map(
       data.files
         .filter((f) => files.has(f.id))
-        .map((f) => [f.id, files.get(f.id)]),
+        .map((f) => [f.id, files.get(f.id)!]),
     );
     await storage((s) =>
       s.put({ data, files: attached, updated: Date.now() }, key),
@@ -116,7 +134,7 @@ async function save() {
     message("Local save failed. Export a project and keep original files.");
   }
 }
-function open(d, k = id(), blobs = new Map()) {
+function open(d: Project, k = id(), blobs: Blobs = new Map()) {
   data = validate(d);
   key = k;
   files = blobs;
@@ -127,7 +145,7 @@ function open(d, k = id(), blobs = new Map()) {
   render();
   save();
 }
-function edit(fn) {
+function edit(fn: () => unknown) {
   const old = structuredClone(data),
     previousFiles = new Map(files);
   try {
@@ -136,7 +154,7 @@ function edit(fn) {
   } catch (e) {
     data = old;
     files = previousFiles;
-    message(e.message);
+    message((e as Error).message);
     render();
     return false;
   }
@@ -147,44 +165,48 @@ function edit(fn) {
   return true;
 }
 async function projects() {
-  const records = db ? await storage((s) => s.getAll()) : [],
+  const records = db ? await storage<Saved[]>((s) => s.getAll()) : [],
     keys = db ? await storage((s) => s.getAllKeys()) : [];
   modal(
     `<h2>Projects</h2>${form(field("name", "Current project", data.name), "Rename")}<hr>${btn("new", "New home", "primary")} ${btn("open", "Open JSON")} ${btn("example", "Example")}<p>Open a project backup or an index from the capture guide. Reattach originals on this device.</p>${records.map((r, i) => `<div class="list">${btn("switch:" + i, r.data.name, keys[i] === key ? "active" : "")}${btn("delete:" + i, "Delete", "danger")}</div>`).join("")}<small>Projects and imported files stay in this browser. Clearing site data removes them.</small>`,
   );
-  dialog.querySelector("form").onsubmit = (e) => {
+  const rename = dialog.querySelector("form")!;
+  rename.onsubmit = (e) => {
     e.preventDefault();
-    if (edit(() => (data.name = e.target.elements.name.value.trim())))
-      dialog.close();
+    if (edit(() => (data.name = values(rename).name))) dialog.close();
   };
-  dialog.querySelectorAll('[data-do^="switch:"],[data-do^="delete:"]').forEach(
-    (b) =>
-      (b.onclick = async (e) => {
-        e.stopPropagation();
-        const [a, i] = b.dataset.do.split(":");
-        if (a === "switch") open(records[i].data, keys[i], records[i].files);
-        else if (
-          confirm("Delete this local project and its imported copies?")
-        ) {
-          await storage((s) => s.delete(keys[i]));
-          if (keys[i] === key) open(home("New home"));
-          else projects();
-        }
-      }),
-  );
+  dialog
+    .querySelectorAll<HTMLElement>('[data-do^="switch:"],[data-do^="delete:"]')
+    .forEach(
+      (b) =>
+        (b.onclick = async (e) => {
+          e.stopPropagation();
+          const [a, at] = b.dataset.do!.split(":"),
+            i = Number(at);
+          if (a === "switch")
+            open(records[i].data, String(keys[i]), records[i].files);
+          else if (
+            confirm("Delete this local project and its imported copies?")
+          ) {
+            await storage((s) => s.delete(keys[i]));
+            if (keys[i] === key) open(home("New home"));
+            else projects();
+          }
+        }),
+    );
 }
 function showLibrary() {
   if (filter && !data.rooms.some((r) => r.id === filter)) filter = "";
   library.innerHTML = `<h2>${round(data.rooms.reduce((sum, r) => sum + area(r), 0))} m²</h2><small>${data.rooms.length} rooms · ${data.rooms.filter((r) => r.recorded).length} recorded</small><h3>Rooms</h3>${data.rooms.map((r) => `<div class="list"><button data-do="room:${r.id}" class="${r.id === focus ? "active" : ""}"><span>${area(r).toFixed(1)}</span>${r.recorded ? "✓ " : ""}${esc(r.name)}</button></div>`).join("")}${btn("newRoom", "+ Add room", "wide")}<hr><h3>File index · ${data.files.length}</h3><select id="filter" aria-label="Filter files by room">${choices(filter, "All rooms")}</select><input id="search" type="search" placeholder="Find files or notes" aria-label="Search files"><div id="results"></div><p>GLB, OBJ, PLY, photos and videos. Original files stay separate from your plan.</p>${btn("import", "Import files", "wide")}<hr><a href="guide.html" target="_blank" rel="noopener">Filming guide ↗</a>`;
   $("#filter").onchange = (e) => {
-    filter = e.target.value;
+    filter = chosen(e);
     results();
   };
   $("#search").oninput = results;
   results();
 }
 function results() {
-  const q = $("#search").value.toLowerCase();
+  const q = $<HTMLInputElement>("#search").value.toLowerCase();
   $("#results").innerHTML =
     data.files
       .filter(
@@ -226,7 +248,7 @@ function layoutPanel() {
     return;
   }
   panel.innerHTML = `<h2>Layouts</h2><select id="layout" aria-label="Layout">${opt(-1, "Clean base", data.active) + data.layouts.map((a, j) => opt(j, a.name, data.active)).join("")}</select><div class="row">${btn("create", "+ New")}${l ? btn("copy", "Copy") + btn("clean", "Clean base") : ""}</div>`;
-  $("#layout").onchange = (e) => edit(() => (data.active = +e.target.value));
+  $("#layout").onchange = (e) => edit(() => (data.active = +chosen(e)));
   if (!l) {
     panel.insertAdjacentHTML(
       "beforeend",
@@ -260,20 +282,24 @@ function layoutPanel() {
         "",
       )}<small>Fit checks use rectangular footprints. Check doors and walking space by hand.</small>`,
   );
-  if ($("#target")) $("#target").onchange = (e) => (focus = e.target.value);
+  if ($("#target")) $("#target").onchange = (e) => (focus = chosen(e));
   bind((o) => (l.name = o.name));
 }
-function bind(fn, after) {
-  panel.querySelector("form").onsubmit = (e) => {
+function values(form: HTMLFormElement) {
+  const o: Values = {};
+  for (const el of form.elements as unknown as HTMLInputElement[])
+    if (el.name)
+      o[el.name] = el.type === "number" ? el.valueAsNumber : el.value.trim();
+  return o;
+}
+function bind(fn: (o: Values) => void) {
+  const form = panel.querySelector("form")!;
+  form.onsubmit = (e) => {
     e.preventDefault();
-    const o = {};
-    for (const el of e.target.elements)
-      if (el.name)
-        o[el.name] = el.type === "number" ? el.valueAsNumber : el.value.trim();
-    if (edit(() => fn(o))) after?.();
+    edit(() => fn(values(form)));
   };
 }
-function roomPanel(r) {
+function roomPanel(r: Room) {
   panel.innerHTML =
     `${btn("back", "← Layouts")}<h3>Room · metres</h3>` +
     form(
@@ -294,8 +320,8 @@ function roomPanel(r) {
     `<hr><h3>Doors and windows</h3>${(r.openings || []).map((o) => `<div class="list">${btn("gap:" + o.id, `${title(o.kind)} · ${round(o.width)} m`)}</div>`).join("")}<div class="row">${btn("addGap:door", "+ Door")}${btn("addGap:window", "+ Window")}</div>`,
   );
 }
-const title = (s) => s[0].toUpperCase() + s.slice(1);
-function wallName(e) {
+const title = (s: string) => s[0].toUpperCase() + s.slice(1);
+function wallName(e: Edge) {
   if (Math.min(Math.abs(e.dx), Math.abs(e.dz)) > 0.05)
     return `Angled wall · ${round(e.length)} m`;
   const side =
@@ -309,8 +335,9 @@ function wallName(e) {
   return `${side} wall · ${round(e.length)} m`;
 }
 // Walls run clockwise, so measure every position from the left or top corner.
-const reversed = (e) => (Math.abs(e.dx) > Math.abs(e.dz) ? e.dx : e.dz) < 0;
-function openingPanel({ r, o }) {
+const reversed = (e: Edge) =>
+  (Math.abs(e.dx) > Math.abs(e.dz) ? e.dx : e.dz) < 0;
+function openingPanel({ r, o }: { r: Room; o: Opening }) {
   const walls = edges(r),
     e = walls[o.edge],
     near = o.at * e.length - o.width / 2,
@@ -343,15 +370,15 @@ function openingPanel({ r, o }) {
     });
   });
 }
-function capturePanel(r) {
+function capturePanel(r: Room) {
   panel.innerHTML = `<h2>Film ${esc(r.name)}</h2><select id="chooseRoom" aria-label="Filming room">${data.rooms.map((a) => opt(a.id, a.name, r.id)).join("")}</select><p>Landscape · 1× · 30–60 seconds</p><ol type="A"><li>Face across the room. Sweep from floor to ceiling.</li><li>Move to the opposite side and look back at the first corner.</li><li>Pan along the wall. Show openings, fixtures and utilities.</li></ol><p>For automatic detection, use a 3D scanning app and export GLB, OBJ or PLY. Open curtains and interior doors, and sweep every wall up to the ceiling.</p><p>Skip blocked stops. Leave furniture in place, capture bare finishes and avoid reflections. Check width, depth and a diagonal with a tape.</p>${form(notes(r), "Save notes")}<div class="row">${btn("recorded", r.recorded ? "✓ Recorded" : "Mark recorded")}${btn("import", "Index files")}</div>${btn("transfer", "Export guide index", "wide")}<p>Open the index in the <a href="guide.html" target="_blank" rel="noopener">filming guide ↗</a> to print every room.</p>`;
   $("#chooseRoom").onchange = (e) => {
-    focus = e.target.value;
+    focus = chosen(e);
     render();
   };
   bind((o) => (r.notes = o.notes));
 }
-function sourcePanel(f) {
+function sourcePanel(f: IndexedFile) {
   panel.innerHTML =
     `<h2>${esc(f.name)}</h2><p>${f.type} · ${(f.size / 1048576).toFixed(2)} MiB</p>` +
     form(
@@ -370,7 +397,7 @@ function sourcePanel(f) {
         [0.3048, "Feet"],
         [0.0254, "Inches"],
       ]
-        .map(([n, t]) => opt(n, t, f.scale))
+        .map(([n, t]) => opt(n, String(t), f.scale))
         .join(
           "",
         )}</select></label></div>${files.has(f.id) ? btn("detect", "Detect floor plan", "wide primary") : ""}<p>Finds rooms, doors and windows. You review the plan before it is added.</p>${btn("derive", "Draft one room from bounds", "wide")}<p>Use bounds when a single aligned room has missing walls. No textures or objects transfer.</p>`,
@@ -380,18 +407,22 @@ function sourcePanel(f) {
     `<hr>${btn("unlink", "Remove from index", "danger")}`,
   );
   if (f.type === "scan")
-    for (const k of ["axis", "scale"]) {
-      $("#" + k).disabled = !files.has(f.id);
-      $("#" + k).onchange = async (e) => {
-        const settings = { axis: $("#axis").value, scale: +$("#scale").value },
+    for (const k of ["#axis", "#scale"]) {
+      const select = $<HTMLSelectElement>(k);
+      select.disabled = !files.has(f.id);
+      select.onchange = async () => {
+        const settings = {
+            axis: $<HTMLSelectElement>("#axis").value as Axis,
+            scale: +$<HTMLSelectElement>("#scale").value,
+          },
           token = revision;
         try {
-          const result = await scan(files.get(f.id), settings);
+          const result = await scan(files.get(f.id)!, settings);
           dispose(result.group);
           if (token === revision)
             edit(() => Object.assign(f, settings, result.metrics));
         } catch (e) {
-          message(e.message);
+          message((e as Error).message);
         }
       };
     }
@@ -406,16 +437,17 @@ async function render() {
     f = asset();
   if ((mode === "source" && !f) || (!r && mode !== "source")) mode = "plan";
   $("#project").textContent = data.name + " ▾";
-  $("#undo").disabled = !undo.length;
-  $("#source").disabled = !data.files.length;
+  $<HTMLButtonElement>("#undo").disabled = !undo.length;
+  $<HTMLButtonElement>("#source").disabled = !data.files.length;
   for (const b of document.querySelectorAll("nav button"))
     b.classList.toggle("active", mode === b.id);
   showLibrary();
-  const roomChoice = data.rooms.find((a) => a.id === selected);
-  if (mode === "source") sourcePanel(f);
+  const roomChoice = data.rooms.find((a) => a.id === selected),
+    opened = gap();
+  if (mode === "source") sourcePanel(f!);
   else if (mode === "capture") capturePanel(r);
   else if (roomChoice) roomPanel(roomChoice);
-  else if (gap()) openingPanel(gap());
+  else if (opened) openingPanel(opened);
   else layoutPanel();
   if (data.name === "Garden flat · Example" && mode === "plan" && !selected)
     panel.insertAdjacentHTML(
@@ -429,7 +461,7 @@ async function render() {
     source: "Private original · Excluded from plan and 3D exports",
   }[mode];
   try {
-    if (mode === "source") {
+    if (mode === "source" && f) {
       const file = files.get(f.id);
       if (!file) {
         stage.innerHTML = `<div class="empty">Original not stored here. Import the same file to reconnect it.<br>${btn("import", "Import files")}</div>`;
@@ -446,7 +478,7 @@ async function render() {
       } else {
         const m = document.createElement(f.type === "photo" ? "img" : "video"),
           url = URL.createObjectURL(file);
-        m.controls = true;
+        if (m instanceof HTMLVideoElement) m.controls = true;
         m.src = url;
         m.onerror = () => {
           if (token === revision)
@@ -462,10 +494,10 @@ async function render() {
     else stage.innerHTML = plan(data, selected, mode === "capture" ? r : null);
   } catch (e) {
     if (token === revision)
-      stage.textContent = "Preview unavailable. " + e.message;
+      stage.textContent = "Preview unavailable. " + (e as Error).message;
   }
 }
-function addRoom(f) {
+function addRoom(f?: IndexedFile) {
   const r = room(
     "Room " + (data.rooms.length + 1),
     round(Math.max(0, ...data.rooms.map((r) => r.x + r.w))),
@@ -477,15 +509,14 @@ function addRoom(f) {
   modal(
     `<h2>${f ? "Review scan bounds" : "Add room"}</h2><p>Metres. Check the dimensions and use offsets from a common origin. Rooms cannot overlap.</p>${form(field("name", "Room name", r.name) + dims(r, { w: "Width", h: "Depth", height: "Ceiling", x: "Left offset", z: "Top offset" }), "Add to plan")}<p class="danger"></p>`,
   );
-  dialog.querySelector("form").onsubmit = (e) => {
+  const add = dialog.querySelector("form")!;
+  add.onsubmit = (e) => {
     e.preventDefault();
-    for (const a of e.target.elements)
-      if (a.name)
-        r[a.name] = a.type === "number" ? a.valueAsNumber : a.value.trim();
+    Object.assign(r, values(add));
     try {
       validate({ ...data, rooms: [...data.rooms, r] });
     } catch (e) {
-      dialog.querySelector(".danger").textContent = e.message;
+      dialog.querySelector(".danger")!.textContent = (e as Error).message;
       return;
     }
     dialog.close();
@@ -498,14 +529,14 @@ function addRoom(f) {
     });
   };
 }
-async function detect(f) {
+async function detect(f: IndexedFile) {
   const token = revision,
     old = $("#saved").textContent;
   document.body.inert = true;
   $("#saved").textContent = "Finding rooms…";
   await new Promise((r) => setTimeout(r, 50));
   try {
-    const { group } = await scan(files.get(f.id), f);
+    const { group } = await scan(files.get(f.id)!, f);
     let points;
     try {
       points = samples(group);
@@ -515,7 +546,7 @@ async function detect(f) {
     const result = reconstruct(points);
     if (token !== revision) return;
     found = { file: f.id, rooms: result.rooms };
-    const count = (kind, s) => {
+    const count = (kind: OpeningKind, s: string) => {
       const n = result.rooms
         .flatMap((r) => r.openings)
         .filter((o) => o.kind === kind).length;
@@ -531,8 +562,8 @@ async function detect(f) {
     $("#saved").textContent = old;
   }
 }
-function adopt(how) {
-  const { rooms, file } = found;
+function adopt(how: string) {
+  const { rooms, file } = found!;
   dialog.close();
   return edit(() => {
     const shift =
@@ -549,14 +580,17 @@ function adopt(how) {
       data.rooms.push(r);
     }
     if (rooms.length === 1)
-      data.files.find((f) => f.id === file).room = rooms[0].id;
+      data.files.find((f) => f.id === file)!.room = rooms[0].id;
     focus = rooms[0].id;
     selected = "";
     mode = "plan";
   });
 }
-function indexForGuide() {
-  const entry = (key, o) => ({
+function indexForGuide(): GuideIndex {
+  const entry = (
+    key: string,
+    o: { recorded?: boolean; notes?: string },
+  ): GuideEntry => ({
     files: data.files.filter((f) => f.room === key).map((f) => f.name),
     done: !!o.recorded,
     notes: o.notes || "",
@@ -582,11 +616,12 @@ function indexForGuide() {
     }),
   };
 }
-async function act(a, value) {
-  const l = layout(),
-    i = item(),
+async function act(a: string, value = ""): Promise<unknown> {
+  // Buttons appear only when the layout, item or file they act on exists.
+  const l = layout()!,
+    i = item()!,
     r = target(),
-    f = asset();
+    f = asset()!;
   switch (a) {
     case "close":
       return dialog.close();
@@ -601,7 +636,7 @@ async function act(a, value) {
       return $("#load").click();
     case "undo":
       if (undo.length) {
-        ({ data, files } = undo.pop());
+        ({ data, files } = undo.pop()!);
         selected = "";
         save();
       }
@@ -667,7 +702,7 @@ async function act(a, value) {
             (e) => !(r.openings || []).some((o) => o.edge === e.index),
           ),
           e = free || walls[0],
-          o = opening(value, e.index, 0.5);
+          o = opening(value as OpeningKind, e.index, 0.5);
         o.width = Math.min(o.width, e.length);
         o.height = Math.min(o.height, r.height - o.base);
         (r.openings ??= []).push(o);
@@ -675,8 +710,8 @@ async function act(a, value) {
       });
     case "removeGap":
       return edit(() => {
-        const { r, o } = gap();
-        r.openings = r.openings.filter((v) => v !== o);
+        const { r, o } = gap()!;
+        r.openings = r.openings!.filter((v) => v !== o);
         focus = selected = r.id;
       });
     case "newRoom":
@@ -743,14 +778,14 @@ async function act(a, value) {
       break;
     case "group":
       return edit(() => {
-        const g = [...new Set(l.items.map((i) => i.group))][value];
+        const g = [...new Set(l.items.map((i) => i.group))][+value];
         l.muted = l.muted.includes(g)
           ? l.muted.filter((s) => s !== g)
           : [...l.muted, g];
       });
     case "hide":
       return edit(() => {
-        const obj = l.items.find((i) => i.id === value);
+        const obj = l.items.find((i) => i.id === value)!;
         obj.hidden = !obj.hidden;
       });
     case "rotate":
@@ -771,27 +806,30 @@ async function act(a, value) {
   render();
 }
 document.onclick = (e) => {
-  const b = e.target.closest("button");
+  const b = (e.target as Element).closest("button");
   if (!b || b.form) return;
-  act(...(b.dataset.do || b.id).split(":")).catch((e) => message(e.message));
+  const [action, value] = (b.dataset.do || b.id).split(":");
+  act(action, value).catch((e) => message(e.message));
 };
-$("#load").onchange = async (e) => {
-  const file = e.target.files[0];
-  e.target.value = "";
+const load = $<HTMLInputElement>("#load"),
+  pick = $<HTMLInputElement>("#pick");
+load.onchange = async () => {
+  const file = load.files![0];
+  load.value = "";
   if (!file) return;
   try {
     open(readProject(JSON.parse(await file.text())));
   } catch (e) {
-    message("Could not open project. " + e.message);
+    message("Could not open project. " + (e as Error).message);
   }
 };
-$("#pick").onchange = async (e) => {
-  const input = [...e.target.files],
+pick.onchange = async () => {
+  const input = [...pick.files!],
     project = key,
     roomID = mode === "capture" ? target().id : filter || focus || "";
-  e.target.value = "";
-  const errors = [],
-    incoming = [];
+  pick.value = "";
+  const errors: string[] = [],
+    incoming: (IndexedFile & { file: File })[] = [];
   document.body.inert = true;
   $("#saved").textContent = "Indexing…";
   try {
@@ -812,7 +850,7 @@ $("#pick").onchange = async (e) => {
             !files.has(f.id) &&
             !incoming.some((o) => o.id === f.id),
         );
-        const info = {
+        const info: IndexedFile = {
           id: id(),
           notes: "",
           room: roomID,
@@ -830,7 +868,7 @@ $("#pick").onchange = async (e) => {
         }
         incoming.push({ ...info, file });
       } catch (err) {
-        errors.push(file.name + ": " + err.message);
+        errors.push(file.name + ": " + (err as Error).message);
       }
     }
     if (project !== key) return;
@@ -852,19 +890,25 @@ $("#pick").onchange = async (e) => {
     document.body.inert = false;
   }
 };
-let drag;
+let drag: {
+  node: SVGGElement;
+  i: Item;
+  startX: number;
+  startY: number;
+  scale: number;
+} | null = null;
 stage.onpointerdown = (e) => {
   if (mode !== "plan" || !e.isPrimary) return;
-  const node = e.target.closest("[data-item]");
+  const node = (e.target as Element).closest<SVGGElement>("[data-item]");
   if (!node) return;
-  const i = layout().items.find((o) => o.id === node.dataset.item);
+  const i = layout()!.items.find((o) => o.id === node.dataset.item)!;
   stage.setPointerCapture(e.pointerId);
   drag = {
     node,
     i,
     startX: e.clientX,
     startY: e.clientY,
-    scale: node.getScreenCTM().a,
+    scale: node.getScreenCTM()!.a,
   };
 };
 stage.onpointermove = (e) => {
@@ -892,25 +936,27 @@ stage.onpointerup = (e) => {
   });
 };
 stage.onclick = (e) => {
-  const o = e.target.closest("[data-opening]"),
-    r = e.target.closest("[data-room]");
-  if (mode === "plan" && o) return act("gap", o.dataset.opening);
-  if (mode === "plan" && r) act("room", r.dataset.room);
+  if (mode !== "plan") return;
+  const at = (q: string) => (e.target as Element).closest<SVGElement>(q),
+    o = at("[data-opening]"),
+    r = at("[data-room]");
+  if (o) act("gap", o.dataset.opening);
+  else if (r) act("room", r.dataset.room);
 };
 async function start() {
   try {
-    db = await new Promise((resolve, reject) => {
+    db = await new Promise<IDBDatabase>((resolve, reject) => {
       // Keeps the name used before the rename so saved projects still open.
       const request = indexedDB.open("room-notes", 1);
       request.onupgradeneeded = () => request.result.createObjectStore("homes");
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });
-    const all = await storage((s) => s.getAll()),
+    const all = await storage<Saved[]>((s) => s.getAll()),
       keys = await storage((s) => s.getAllKeys());
     if (all.length) {
       const recent = all.reduce((a, b) => (a.updated > b.updated ? a : b));
-      return open(recent.data, keys[all.indexOf(recent)], recent.files);
+      return open(recent.data, String(keys[all.indexOf(recent)]), recent.files);
     }
   } catch {
     db = null;

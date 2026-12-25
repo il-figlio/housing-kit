@@ -6,7 +6,7 @@ import {
   cpSync,
 } from "node:fs";
 const out = await build({
-  entryPoints: ["src/app.js"],
+  entryPoints: ["src/app.ts"],
   bundle: true,
   minify: true,
   write: false,

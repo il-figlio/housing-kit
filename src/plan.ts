@@ -6,16 +6,19 @@ import {
   edges,
   facing,
   core,
-} from "./model.js";
-export const esc = (s) =>
+  type Item,
+  type Project,
+  type Room,
+} from "./model.ts";
+export const esc = (s: unknown) =>
   String(s)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-function furniture(i, selected) {
+function furniture(i: Item, selected: boolean) {
   const { width: w, depth: h, kind } = i;
-  const rect = (x, z, a, b, color) =>
+  const rect = (x: number, z: number, a: number, b: number, color: string) =>
     `<rect x="${x * w}" y="${z * h}" width="${a * w}" height="${b * h}" rx="${Math.min(0.055, w * 0.06, h * 0.1)}" fill="${color}"/>`;
   let details = "";
   if (kind === "Sofa")
@@ -37,7 +40,7 @@ function furniture(i, selected) {
       details += rect(a, 0, 0.015, 1, "#563e3544");
   return `<g data-item="${i.id}"><g transform="translate(${i.x} ${i.z}) rotate(${-i.angle}) translate(${-w / 2} ${-h / 2})"><rect width="${w}" height="${h}" rx=".045" fill="${i.color}" stroke="${selected ? "#00483e" : "#263d3b66"}" stroke-width="${selected ? 0.055 : 0.016}"/>${details}<path d="M${w * 0.34} ${h * 0.94}h${w * 0.32}" stroke="#16292966" stroke-width=".023"/></g></g>`;
 }
-function openings(d, r, line, selected) {
+function openings(d: Project, r: Room, line: number, selected: string) {
   const walls = edges(r);
   return (r.openings || [])
     .map((o) => {
@@ -63,13 +66,13 @@ function openings(d, r, line, selected) {
     })
     .join("");
 }
-export function plan(d, selected = "", focus = null) {
+export function plan(d: Project, selected = "", focus: Room | null = null) {
   const rooms = focus ? [focus] : d.rooms,
     b = bounds(rooms),
     pad = Math.max(b.w, b.h) * 0.09;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x - pad} ${b.z - pad} ${b.w + 2 * pad} ${b.h + 2 * pad}" text-anchor="middle" font-family="system-ui,sans-serif" fill="#233d39" role="img" aria-label="Room plan in metres">`;
   const line = pad * 0.11,
-    points = (r) =>
+    points = (r: Room) =>
       outline(r)
         .map((v) => v.join(","))
         .join(" ");
@@ -89,11 +92,12 @@ export function plan(d, selected = "", focus = null) {
   if (focus) {
     const c = core(focus),
       u = Math.min(c.w, c.h) * 0.054;
-    for (const [x, y, t, angle] of [
+    const stops: [number, number, string, number][] = [
       [0.15, 0.83, "A", -38],
       [0.85, 0.17, "B", 142],
       [0.78, 0.83, "C", -90],
-    ])
+    ];
+    for (const [x, y, t, angle] of stops)
       s += `<g transform="translate(${c.x + x * c.w} ${c.z + y * c.h}) scale(${u})" fill="#006958"><path transform="rotate(${angle})" d="M0 -.14H2V-.5L2.8 0 2 .5V.14H0Z"/><circle r="1"/><text y=".38" fill="white" font-size="1.1">${t}</text></g>`;
   } else for (const i of visible(d)) s += furniture(i, i.id === selected);
   s += `<g font-size="${pad * 0.28}" fill="#405855"><path d="M${b.x} ${b.z - pad * 0.48}h${b.w}" stroke="#8ca39e" stroke-width="${pad * 0.017}"/><text x="${b.x + b.w / 2}" y="${b.z - pad * 0.58}">${round(b.w)} m</text><text transform="translate(${b.x - pad * 0.35} ${b.z + b.h / 2}) rotate(-90)">${round(b.h)} m</text></g></svg>`;

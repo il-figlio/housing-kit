@@ -4,9 +4,32 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
-import { visible, round, outline, edges, facing, holes } from "./model.js";
+import {
+  visible,
+  round,
+  outline,
+  edges,
+  facing,
+  holes,
+  type Edge,
+  type IndexedFile,
+  type Metrics,
+  type Project,
+  type Room,
+} from "./model.ts";
 
-export async function scan(file, info) {
+// Any node of a loaded scan. Only some nodes have something to draw.
+export type Shape = T.Object3D & {
+  isMesh?: boolean;
+  isPoints?: boolean;
+  geometry?: T.BufferGeometry;
+  material?: T.Material | T.Material[];
+};
+
+export async function scan(
+  file: File,
+  info: Pick<IndexedFile, "axis" | "scale">,
+): Promise<{ group: T.Group; metrics: Metrics }> {
   if (file.size > 128 * 1024 ** 2) throw Error("Export a scan under 128 MiB.");
   const group = new T.Group();
   if (/\.glb$/i.test(file.name)) {
@@ -46,9 +69,9 @@ export async function scan(file, info) {
       );
   } else throw Error("Use GLB, OBJ or PLY.");
   group.rotation.x = info.axis === "Z" ? -Math.PI / 2 : 0;
-  group.scale.setScalar(info.scale);
+  group.scale.setScalar(info.scale ?? 1);
   let count = 0;
-  group.traverse((o) => {
+  group.traverse((o: Shape) => {
     count += o.geometry?.attributes.position?.count || 0;
   });
   const size = new T.Box3().setFromObject(group, true).getSize(new T.Vector3());
@@ -66,7 +89,7 @@ export async function scan(file, info) {
     },
   };
 }
-export function sceneModel(d, cut = false) {
+export function sceneModel(d: Project, cut = false) {
   const root = new T.Group();
   for (const r of d.rooms) {
     const g = new T.Group();
@@ -89,8 +112,15 @@ export function sceneModel(d, cut = false) {
     g.userData = { group: item.group, kind };
     g.position.set(item.x, item.base, item.z);
     g.rotation.y = (item.angle * Math.PI) / 180;
-    const part = (x, y, z, a, b, c, m = color) =>
-      box(g, m, x * w, y * h, z * t, a * w, b * h, c * t);
+    const part = (
+      x: number,
+      y: number,
+      z: number,
+      a: number,
+      b: number,
+      c: number,
+      m = color,
+    ) => box(g, m, x * w, y * h, z * t, a * w, b * h, c * t);
     if (kind === "Desk" || kind === "Table") {
       part(0, 0.96, 0, 1, 0.08, 1);
       for (const x of [-0.45, 0.45])
@@ -113,7 +143,14 @@ export function sceneModel(d, cut = false) {
   return root;
 }
 // Build one wall from solid panels around its doors and windows.
-function walling(d, g, r, e, walls, cut) {
+function walling(
+  d: Project,
+  g: T.Group,
+  r: Room,
+  e: Edge,
+  walls: Edge[],
+  cut: boolean,
+) {
   const near = e.nx + e.nz > 0,
     limit = cut && near ? 0.18 : r.height,
     color = Math.abs(e.dx) > 0.7 ? "#f8f5ef" : "#e0e4df",
@@ -121,16 +158,23 @@ function walling(d, g, r, e, walls, cut) {
     out = Number.isFinite(gap) ? Math.max(0.0275, gap / 2) : 0.0275,
     list = holes(d, r, e),
     // How far a wall runs past an outer corner to meet the next one.
-    corner = (a, b) => {
+    corner = (a: Edge, b: Edge) => {
       const turn = Math.atan2(
         a.dx * b.dz - a.dz * b.dx,
         a.dx * b.dx + a.dz * b.dz,
       );
       return turn > 0 ? out * Math.min(3, Math.tan(turn / 2)) : 0;
     },
-    before = walls.at(e.index - 1),
+    before = walls.at(e.index - 1)!,
     after = walls[(e.index + 1) % walls.length],
-    panel = (a, b, low, high, material, thick = out + 0.0275) => {
+    panel = (
+      a: number,
+      b: number,
+      low: number,
+      high: number,
+      material: string,
+      thick = out + 0.0275,
+    ) => {
       high = Math.min(high, limit);
       if (b - a < 0.001 || high - low < 0.001) return;
       const mid = (a + b) / 2,
@@ -188,7 +232,16 @@ function walling(d, g, r, e, walls, cut) {
       ).rotation.y = -Math.atan2(e.dz, e.dx);
   }
 }
-function box(g, color, x, y, z, w, h, t) {
+function box(
+  g: T.Group,
+  color: string,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  t: number,
+) {
   const m = new T.Mesh(
     new T.BoxGeometry(w, h, t),
     new T.MeshStandardMaterial({ color }),
@@ -197,13 +250,13 @@ function box(g, color, x, y, z, w, h, t) {
   g.add(m);
   return m;
 }
-export function dispose(root) {
-  root.traverse((o) => {
+export function dispose(root: T.Object3D) {
+  root.traverse((o: Shape) => {
     o.geometry?.dispose();
     for (const m of [o.material].flat())
       if (m) {
         for (const x of Object.values(m))
-          if (x?.isTexture) {
+          if (x instanceof T.Texture) {
             x.image?.close?.();
             x.dispose();
           }
@@ -211,17 +264,23 @@ export function dispose(root) {
       }
   });
 }
-export async function exportModel(d) {
+export async function exportModel(d: Project) {
   const root = sceneModel(d);
   try {
-    return await new GLTFExporter().parseAsync(root, { binary: true });
+    // Binary export always returns a buffer.
+    return (await new GLTFExporter().parseAsync(root, {
+      binary: true,
+    })) as ArrayBuffer;
   } finally {
     dispose(root);
   }
 }
-let renderer;
-export function preview(container, root) {
-  renderer ??= new T.WebGLRenderer({ antialias: true, alpha: true });
+let shared: T.WebGLRenderer | undefined;
+export function preview(container: HTMLElement, root: T.Object3D) {
+  const renderer = (shared ??= new T.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+  }));
   container.replaceChildren(renderer.domElement);
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(40, 1, 0.01, 1000),

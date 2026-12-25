@@ -1,6 +1,101 @@
 import clip from "polygon-clipping";
-import { crosses } from "./outline.js";
-export const presets = {
+import { crosses, type Box, type Point } from "./outline.ts";
+
+export type OpeningKind = "door" | "window" | "opening";
+export type Opening = {
+  id: string;
+  kind: OpeningKind;
+  // Index of the wall, counted clockwise from the first corner.
+  edge: number;
+  // Middle of the opening, as a fraction of the wall length.
+  at: number;
+  width: number;
+  base: number;
+  height: number;
+};
+export type Room = Box & {
+  id: string;
+  name: string;
+  height: number;
+  notes: string;
+  recorded: boolean;
+  shape?: Point[];
+  openings?: Opening[];
+};
+export type Item = {
+  id: string;
+  kind: string;
+  name: string;
+  x: number;
+  z: number;
+  width: number;
+  height: number;
+  depth: number;
+  angle: number;
+  base: number;
+  group: string;
+  hidden: boolean;
+  color: string;
+};
+export type Layout = { name: string; items: Item[]; muted: string[] };
+export type Axis = "Y" | "Z";
+export type Metrics = {
+  w: number;
+  h: number;
+  height: number;
+  vertices: number;
+};
+export type IndexedFile = {
+  id: string;
+  name: string;
+  type: "scan" | "photo" | "video" | "reference";
+  room: string;
+  size: number;
+  notes: string;
+  // Scans only
+  axis?: Axis;
+  scale?: number;
+} & Partial<Metrics>;
+export type Project = {
+  version: 2;
+  name: string;
+  rooms: Room[];
+  files: IndexedFile[];
+  layouts: Layout[];
+  // Index of the open layout, or -1 for the clean base.
+  active: number;
+  notes?: string;
+  recorded?: boolean;
+};
+export type Edge = {
+  index: number;
+  ax: number;
+  az: number;
+  dx: number;
+  dz: number;
+  nx: number;
+  nz: number;
+  length: number;
+};
+type Rooms = Pick<Project, "rooms">;
+// The filming guide's index, which is also project format 1.
+export type GuideEntry = { files: string[]; done: boolean; notes: string };
+export type GuideRoom = GuideEntry & {
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  shape?: Point[];
+  core?: number[];
+};
+export type GuideIndex = {
+  version: 1;
+  walk: GuideEntry;
+  rooms: GuideRoom[];
+};
+
+export const presets: Record<string, [number, number, number]> = {
   Sofa: [2.05, 0.86, 0.82],
   Desk: [1.2, 0.6, 0.75],
   Bed: [1.52, 2.03, 0.55],
@@ -9,8 +104,13 @@ export const presets = {
   Partition: [1.4, 0.1, 2.1],
   Custom: [0.6, 0.6, 0.6],
 };
-export const openingKinds = ["door", "window", "opening"];
-export const opening = (kind, edge, at, width) => ({
+export const openingKinds: OpeningKind[] = ["door", "window", "opening"];
+export const opening = (
+  kind: OpeningKind,
+  edge: number,
+  at: number,
+  width?: number,
+): Opening => ({
   id: id(),
   kind,
   edge,
@@ -19,9 +119,13 @@ export const opening = (kind, edge, at, width) => ({
   base: kind === "window" ? 0.9 : 0,
   height: kind === "window" ? 1.2 : 2.05,
 });
-export const id = () => crypto.randomUUID();
-export const newLayout = (name) => ({ name, items: [], muted: [] });
-export const home = (name) => ({
+export const id = (): string => crypto.randomUUID();
+export const newLayout = (name: string): Layout => ({
+  name,
+  items: [],
+  muted: [],
+});
+export const home = (name: string): Project => ({
   version: 2,
   name,
   rooms: [],
@@ -29,7 +133,13 @@ export const home = (name) => ({
   layouts: [newLayout("Layout 1")],
   active: 0,
 });
-export const room = (name, x, z, w, h) => ({
+export const room = (
+  name: string,
+  x: number,
+  z: number,
+  w: number,
+  h: number,
+): Room => ({
   id: id(),
   name,
   x,
@@ -40,7 +150,14 @@ export const room = (name, x, z, w, h) => ({
   notes: "",
   recorded: false,
 });
-export function piece(kind, x, z) {
+const finishes: Record<string, string> = {
+  Sofa: "#69978d",
+  Bed: "#909fc2",
+  Desk: "#d19967",
+  Table: "#d19967",
+  Partition: "#556c78",
+};
+export function piece(kind: string, x: number, z: number): Item {
   const [width, depth, height] = presets[kind];
   return {
     id: id(),
@@ -55,14 +172,7 @@ export function piece(kind, x, z) {
     base: 0,
     group: kind === "Partition" ? "Dividers" : "Furniture",
     hidden: false,
-    color:
-      {
-        Sofa: "#69978d",
-        Bed: "#909fc2",
-        Desk: "#d19967",
-        Table: "#d19967",
-        Partition: "#556c78",
-      }[kind] || "#ba8565",
+    color: finishes[kind] || "#ba8565",
   };
 }
 export function example() {
@@ -96,7 +206,7 @@ export function example() {
   ];
   return d;
 }
-export const visible = (d) => {
+export const visible = (d: Project) => {
   const l = d.layouts[d.active];
   return l
     ? l.items.filter((i) => !i.hidden && !l.muted.includes(i.group))
@@ -104,22 +214,22 @@ export const visible = (d) => {
 };
 // Outlines run clockwise on the plan. A shape is stored as fractions of the room's
 // width and depth, so resizing or moving a room keeps its corners and openings.
-const square = [
+const square: Point[] = [
   [0, 0],
   [1, 0],
   [1, 1],
   [0, 1],
 ];
-export const outline = (r) =>
-  (r.shape || square).map(([u, v]) => [r.x + u * r.w, r.z + v * r.h]);
-const signedArea = (ring) =>
+export const outline = (r: Room) =>
+  (r.shape || square).map(([u, v]): Point => [r.x + u * r.w, r.z + v * r.h]);
+const signedArea = (ring: Point[]) =>
   ring.reduce((sum, [x, z], i) => {
     const [a, b] = ring[(i + 1) % ring.length];
     return sum + x * b - a * z;
   }, 0) / 2;
-export const ringArea = (ring) => Math.abs(signedArea(ring));
-export const area = (r) => ringArea(outline(r));
-export function shaped(r, ring) {
+export const ringArea = (ring: Point[]) => Math.abs(signedArea(ring));
+export const area = (r: Room) => ringArea(outline(r));
+export function shaped(r: Room, ring: Point[]) {
   if (String(ring[0]) === String(ring.at(-1))) ring = ring.slice(0, -1);
   if (signedArea(ring) < 0) ring = ring.toReversed();
   const xs = ring.map((v) => v[0]),
@@ -128,17 +238,19 @@ export function shaped(r, ring) {
   r.z = round(Math.min(...zs));
   r.w = round(Math.max(...xs) - r.x);
   r.h = round(Math.max(...zs) - r.z);
-  const shape = ring.map(([x, z]) => [
-    Math.min(1, Math.max(0, (x - r.x) / r.w)),
-    Math.min(1, Math.max(0, (z - r.z) / r.h)),
-  ]);
+  const shape = ring.map(
+    ([x, z]): Point => [
+      Math.min(1, Math.max(0, (x - r.x) / r.w)),
+      Math.min(1, Math.max(0, (z - r.z) / r.h)),
+    ],
+  );
   const plain =
     ring.length === 4 &&
     shape.every((v) => v.every((n) => Math.min(n, 1 - n) < 0.002));
   if (!plain) r.shape = shape;
   return r;
 }
-export function edges(r) {
+export function edges(r: Room): Edge[] {
   const ring = outline(r);
   return ring.map(([ax, az], index) => {
     const [bx, bz] = ring[(index + 1) % ring.length],
@@ -149,8 +261,8 @@ export function edges(r) {
   });
 }
 // Walls of other rooms that back onto this one, with the wall thickness between them.
-export function facing(d, r, e) {
-  const list = [];
+export function facing(d: Rooms, r: Room, e: Edge) {
+  const list: { room: Room; edge: Edge; gap: number; from: number }[] = [];
   for (const other of d.rooms)
     if (other !== r)
       for (const f of edges(other)) {
@@ -170,7 +282,7 @@ export function facing(d, r, e) {
   return list;
 }
 // Openings along a wall, including doors that belong to the room behind it.
-export function holes(d, r, e) {
+export function holes(d: Rooms, r: Room, e: Edge) {
   const own = (r.openings || [])
     .filter((o) => o.edge === e.index)
     .map((o) => ({ o, mid: o.at * e.length }));
@@ -189,7 +301,7 @@ export function holes(d, r, e) {
     .filter((v) => v.b > v.a);
 }
 // Largest rectangle inside a room, for labels, camera stops and new furniture.
-export function core(r) {
+export function core(r: Room): Box {
   if (!r.shape) return { x: r.x, z: r.z, w: r.w, h: r.h };
   const ring = outline(r),
     walls = edges(r),
@@ -197,7 +309,7 @@ export function core(r) {
       (e) => Math.min(Math.abs(e.dx), Math.abs(e.dz)) > 0.01,
     ),
     // Corners are enough for square rooms. Angled walls need stops in between.
-    stops = (i, from, size) =>
+    stops = (i: 0 | 1, from: number, size: number) =>
       [
         ...new Set([
           ...ring.map((v) => round(v[i])),
@@ -210,7 +322,7 @@ export function core(r) {
       ].sort((a, b) => a - b),
     xs = stops(0, r.x, r.w),
     zs = stops(1, r.z, r.h),
-    contains = (x, z) =>
+    contains = (x: number, z: number) =>
       ring.reduce((inside, [ax, az], i) => {
         const [bx, bz] = ring[(i + 1) % ring.length];
         return az > z !== bz > z && x < ax + ((z - az) * (bx - ax)) / (bz - az)
@@ -249,7 +361,7 @@ export function core(r) {
   );
   return best;
 }
-function footprint(i) {
+function footprint(i: Item): Point[][] {
   const a = (i.angle * Math.PI) / 180,
     c = Math.cos(a),
     s = Math.sin(a);
@@ -259,15 +371,17 @@ function footprint(i) {
       [1, -1],
       [1, 1],
       [-1, 1],
-    ].map(([x, z]) => [
-      i.x + (x * i.width * c + z * i.depth * s) / 2,
-      i.z + (z * i.depth * c - x * i.width * s) / 2,
-    ]),
+    ].map(
+      ([x, z]): Point => [
+        i.x + (x * i.width * c + z * i.depth * s) / 2,
+        i.z + (z * i.depth * c - x * i.width * s) / 2,
+      ],
+    ),
   ];
 }
-export function issues(d, i) {
+export function issues(d: Project, i: Item) {
   const p = footprint(i),
-    list = [];
+    list: string[] = [];
   const host = d.rooms.find((r) => !clip.difference(p, [outline(r)]).length);
   if (!host) list.push("Across a wall or outside a room");
   else if (i.base + i.height > host.height) list.push("Above ceiling");
@@ -281,7 +395,7 @@ export function issues(d, i) {
       list.push("Overlaps " + f.name);
   return list;
 }
-export function bounds(rooms) {
+export function bounds(rooms: Room[]): Box {
   const x = Math.min(...rooms.map((r) => r.x)),
     z = Math.min(...rooms.map((r) => r.z));
   return {
@@ -291,14 +405,16 @@ export function bounds(rooms) {
     h: Math.max(...rooms.map((r) => r.z + r.h)) - z,
   };
 }
-export const round = (n) => Math.round(n * 1000) / 1000;
-export function validate(d) {
-  const check = (v, msg = "Invalid Housing Kit project.") => {
+export const round = (n: number) => Math.round(n * 1000) / 1000;
+// Projects come from files, so every field is checked whatever its type says.
+export function validate(d: Project): Project {
+  const check = (v: unknown, msg = "Invalid Housing Kit project.") => {
     if (!v) throw Error(msg);
   };
-  const name = (v) => typeof v === "string" && v.trim() && v.length <= 120;
-  const ids = new Set();
-  function unique(o, limit = 120) {
+  const name = (v: unknown) =>
+    typeof v === "string" && v.trim() && v.length <= 120;
+  const ids = new Set<string>();
+  function unique(o: { id: string; name: string }, limit = 120) {
     check(
       typeof o.id === "string" &&
         /^[a-zA-Z0-9-]{1,64}$/.test(o.id) &&
@@ -309,9 +425,9 @@ export function validate(d) {
     );
     ids.add(o.id);
   }
-  const pos = (o) =>
+  const pos = (o: { x: number; z: number }) =>
     [o.x, o.z].every((v) => Number.isFinite(v) && Math.abs(v) <= 10000);
-  const dim = (...values) =>
+  const dim = (...values: number[]) =>
     values.every((v) => Number.isFinite(v) && v >= 0.001 && v <= 1000);
   check(
     d.version === 2 &&
@@ -404,9 +520,9 @@ export function validate(d) {
     );
     if (f.type === "scan")
       check(
-        ["Y", "Z"].includes(f.axis) &&
-          [1, 0.001, 0.01, 0.3048, 0.0254].includes(f.scale) &&
-          [f.w, f.h, f.height].every((n) => Number.isFinite(n) && n >= 0),
+        ["Y", "Z"].includes(f.axis!) &&
+          [1, 0.001, 0.01, 0.3048, 0.0254].includes(f.scale!) &&
+          [f.w, f.h, f.height].every((n) => Number.isFinite(n) && n! >= 0),
       );
   }
   for (const l of d.layouts) {
@@ -435,10 +551,10 @@ export function validate(d) {
   }
   return d;
 }
-export function readProject(d) {
+export function readProject(d: Project | GuideIndex): Project {
   if (d.version === 1) {
     const p = home("Imported guide");
-    function refs(v, key) {
+    function refs(v: GuideEntry, key: string) {
       for (const name of v.files)
         p.files.push({
           id: id(),

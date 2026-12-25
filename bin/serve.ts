@@ -6,10 +6,14 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../dist/", import.meta.url)),
   port = Number(process.env.PORT || 4180),
-  types = { ".html": "text/html", ".md": "text/plain", ".txt": "text/plain" };
+  types: Record<string, string> = {
+    ".html": "text/html",
+    ".md": "text/plain",
+    ".txt": "text/plain",
+  };
 createServer((request, response) => {
   try {
-    const { pathname } = new URL(request.url, "http://localhost"),
+    const { pathname } = new URL(request.url || "/", "http://localhost"),
       file = fileURLToPath(
         new URL(
           "." + (pathname === "/" ? "/index.html" : pathname),

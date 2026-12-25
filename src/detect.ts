@@ -1,6 +1,18 @@
 import * as T from "three";
-import clip from "polygon-clipping";
-import { id, room, round, edges, facing, shaped, ringArea } from "./model.js";
+import clip, { type MultiPolygon } from "polygon-clipping";
+import {
+  id,
+  room,
+  round,
+  edges,
+  facing,
+  shaped,
+  ringArea,
+  type Edge,
+  type Opening,
+  type OpeningKind,
+  type Room,
+} from "./model.ts";
 import {
   trace,
   corners,
@@ -9,7 +21,27 @@ import {
   cut,
   crosses,
   straighten,
-} from "./outline.js";
+  type Line,
+  type Point,
+} from "./outline.ts";
+import type { Shape } from "./scene.ts";
+
+export type DetectedRoom = Room & { openings: Opening[] };
+// A straight wall square to the scan: its mask column, strength and measured place.
+type Straight = { i: number; v: number; at: number };
+// An angled wall in mask cells and in metres, with the outline steps it covers.
+type Slant = { cell: Line; line: Line; spans: [Line, Line][] };
+type Draft = {
+  key: number;
+  w: number;
+  h: number;
+  mask: Uint8Array;
+  xs: Straight[];
+  zs: Straight[];
+  slants: Slant[];
+  poly: MultiPolygon;
+  size: number;
+};
 
 // Reads a gravity-aligned scan as points and finds rooms from the strip of wall
 // just below the ceiling. Door and window headers close that strip and most
@@ -18,18 +50,19 @@ const CELL = 0.05,
   LIMIT = 3e6;
 
 // Spread points evenly over surfaces so large, flat triangles count like dense ones.
-export function samples(group) {
+export function samples(group: T.Object3D) {
   group.updateMatrixWorld(true);
-  const parts = [];
-  group.traverse((o) => {
-    const position = o.geometry?.attributes.position;
-    if (position && (o.isMesh || o.isPoints)) parts.push(o);
+  const parts: (Shape & { geometry: T.BufferGeometry })[] = [];
+  group.traverse((o: Shape) => {
+    const { geometry } = o;
+    if (geometry?.attributes.position && (o.isMesh || o.isPoints))
+      parts.push(Object.assign(o, { geometry }));
   });
   const a = new T.Vector3(),
     b = new T.Vector3(),
     c = new T.Vector3(),
     cross = new T.Vector3();
-  function triangles(fn) {
+  function triangles(fn: (size: number) => void) {
     for (const o of parts) {
       if (!o.isMesh) continue;
       const { index, attributes } = o.geometry,
@@ -62,7 +95,7 @@ export function samples(group) {
   const each = Math.max(0.0004, surface / LIMIT),
     skip = Math.max(1, Math.ceil(faces / LIMIT)),
     stride = Math.max(1, Math.ceil(points / LIMIT)),
-    out = [];
+    out: number[] = [];
   let seed = 0,
     face = 0;
   triangles((size) => {
@@ -93,11 +126,12 @@ export function samples(group) {
   return Float32Array.from(out);
 }
 
-const smooth = (h) => h.map((v, i) => (h[i - 1] || 0) + v + (h[i + 1] || 0));
-function peaks(h, share) {
+const smooth = (h: number[]) =>
+  h.map((v, i) => (h[i - 1] || 0) + v + (h[i + 1] || 0));
+function peaks(h: number[], share: number) {
   const s = smooth(h),
     limit = s.reduce((a, b) => Math.max(a, b), 0) * share,
-    list = [];
+    list: number[] = [];
   for (let i = 0; i < s.length; i++) {
     if (!s[i] || s[i] < limit) continue;
     let best = i;
@@ -107,12 +141,12 @@ function peaks(h, share) {
   }
   return list;
 }
-function percentile(values, q) {
+function percentile(values: number[], q: number) {
   values.sort((a, b) => a - b);
   return values[Math.min(values.length - 1, Math.floor(values.length * q))];
 }
 
-function levels(p) {
+function levels(p: Float32Array) {
   const n = p.length / 3;
   let low = Infinity,
     high = -Infinity;
@@ -120,18 +154,18 @@ function levels(p) {
     low = Math.min(low, p[i]);
     high = Math.max(high, p[i]);
   }
-  const fail = (height) => {
+  const fail = (height: number) => {
     throw Error(
       `Check the up axis and source units. Floor to ceiling reads as ${round(height)} m.`,
     );
   };
   if (!(high - low >= 1.5 && high - low < 200)) fail(high - low || 0);
-  const h = Array(Math.floor((high - low) / 0.02) + 1).fill(0);
+  const h = Array(Math.floor((high - low) / 0.02) + 1).fill(0) as number[];
   for (let i = 1; i < p.length; i += 3) h[Math.floor((p[i] - low) / 0.02)]++;
-  const y = (bin) => low + (bin + 0.5) * 0.02;
-  const below = (bin) =>
+  const y = (bin: number) => low + (bin + 0.5) * 0.02;
+  const below = (bin: number) =>
     h.slice(0, Math.max(0, bin)).reduce((a, b) => a + b, 0);
-  const at = (q) => {
+  const at = (q: number) => {
     let sum = 0;
     return y(h.findIndex((v) => (sum += v) >= n * q));
   };
@@ -151,12 +185,12 @@ function levels(p) {
 }
 
 // Square walls give the sharpest histograms when the axes line up with them.
-function heading(p, from, to) {
-  const xz = [];
+function heading(p: Float32Array, from: number, to: number) {
+  const xz: number[] = [];
   for (let i = 0; i < p.length; i += 3)
     if (p[i + 1] > from && p[i + 1] < to) xz.push(p[i], p[i + 2]);
   const stride = 2 * Math.max(1, Math.floor(xz.length / 120000));
-  function score(angle, size) {
+  function score(angle: number, size: number) {
     const c = Math.cos(angle),
       s = Math.sin(angle),
       hx = new Float64Array(8192),
@@ -169,7 +203,7 @@ function heading(p, from, to) {
     for (let i = 0; i < 8192; i++) sum += hx[i] ** 2 + hz[i] ** 2;
     return sum;
   }
-  function search(from, to, step, size) {
+  function search(from: number, to: number, step: number, size: number) {
     let best = 0,
       top = -1;
     for (let k = 0; from + k * step < to; k++) {
@@ -185,9 +219,9 @@ function heading(p, from, to) {
   return (search(coarse - 1, coarse + 1.05, 0.1, 0.02) * Math.PI) / 180;
 }
 
-function largestEmpty(used, W, H) {
+function largestEmpty(used: Uint8Array, W: number, H: number) {
   const up = new Int32Array(W);
-  let best = { size: 0 };
+  let best = { size: 0, x: 0, y: 0, w: 0, h: 0 };
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) up[x] = used[y * W + x] ? 0 : up[x] + 1;
     for (let x = 0; x < W; x++) {
@@ -202,7 +236,7 @@ function largestEmpty(used, W, H) {
   }
   return best.size ? best : null;
 }
-function grow(m, W, H) {
+function grow(m: Uint8Array, W: number, H: number) {
   const out = new Uint8Array(m.length);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++)
@@ -212,9 +246,14 @@ function grow(m, W, H) {
             out[j * W + i] = 1;
   return out;
 }
-const invert = (m) => m.map((v) => (v ? 0 : 1));
+const invert = (m: Uint8Array) => m.map((v) => (v ? 0 : 1));
 // Label 4-connected cells. Calls back with each region's cell list.
-function regions(open, W, H, fn) {
+function regions(
+  open: Uint8Array,
+  W: number,
+  H: number,
+  fn: (list: Int32Array, key: number) => void,
+) {
   const label = new Int32Array(W * H),
     queue = new Int32Array(W * H);
   let count = 0;
@@ -225,13 +264,14 @@ function regions(open, W, H, fn) {
     label[i] = ++count;
     for (let k = 0; k < end; k++) {
       const c = queue[k],
-        x = c % W;
-      for (const [ok, o] of [
-        [x > 0, c - 1],
-        [x < W - 1, c + 1],
-        [c >= W, c - W],
-        [c < W * (H - 1), c + W],
-      ])
+        x = c % W,
+        around: [boolean, number][] = [
+          [x > 0, c - 1],
+          [x < W - 1, c + 1],
+          [c >= W, c - W],
+          [c < W * (H - 1), c + W],
+        ];
+      for (const [ok, o] of around)
         if (ok && open[o] && !label[o]) {
           label[o] = count;
           queue[end++] = o;
@@ -243,7 +283,7 @@ function regions(open, W, H, fn) {
 }
 
 // Sashes and mullions split one window into neighbouring holes.
-function joined(r) {
+function joined(r: DetectedRoom) {
   const walls = edges(r),
     list = r.openings.map((o) => {
       const mid = o.at * walls[o.edge].length;
@@ -252,7 +292,7 @@ function joined(r) {
         box: [mid - o.width / 2, mid + o.width / 2, o.base, o.base + o.height],
       };
     });
-  const shared = (p, q, i) =>
+  const shared = (p: number[], q: number[], i: number) =>
     (Math.min(p[i + 1], q[i + 1]) - Math.max(p[i], q[i])) /
     Math.max(p[i + 1] - p[i], q[i + 1] - q[i]);
   for (let i = 0; i < list.length; i++)
@@ -286,7 +326,7 @@ function joined(r) {
   }));
 }
 
-export function reconstruct(p) {
+export function reconstruct(p: Float32Array) {
   if (p.length < 1500) throw Error("Too few scan points to find walls.");
   const { floor, ceiling, hasFloor, upper } = levels(p),
     angle = heading(p, Math.min(floor + 1.2, ceiling - 0.6), ceiling - 0.08),
@@ -295,9 +335,9 @@ export function reconstruct(p) {
     Z = new Float32Array(n),
     c = Math.cos(angle),
     s = Math.sin(angle),
-    header = (y) => y > ceiling - 0.35 && y < ceiling - 0.08;
-  const bx = [],
-    bz = [];
+    header = (y: number) => y > ceiling - 0.35 && y < ceiling - 0.08;
+  const bx: number[] = [],
+    bz: number[] = [];
   for (let i = 0; i < n; i++) {
     X[i] = p[i * 3] * c + p[i * 3 + 2] * s;
     Z[i] = p[i * 3 + 2] * c - p[i * 3] * s;
@@ -313,7 +353,7 @@ export function reconstruct(p) {
     H = Math.ceil((percentile(bz, 0.999) + 0.5 - z0) / CELL);
   if (W > 3000 || H > 3000)
     throw Error("Scan is wider than 150 m. Check the source units.");
-  const cellOf = (i) => {
+  const cellOf = (i: number) => {
     const x = Math.floor((X[i] - x0) / CELL),
       z = Math.floor((Z[i] - z0) / CELL);
     return x < 0 || z < 0 || x >= W || z >= H ? -1 : z * W + x;
@@ -337,9 +377,15 @@ export function reconstruct(p) {
   const order = new Int32Array(start[W * H]),
     next = start.slice();
   for (let i = 0; i < n; i++) if (cells[i] >= 0) order[next[cells[i]]++] = i;
-  function within(xa, xb, za, zb, fn) {
-    const cx = (v) => Math.floor((v - x0) / CELL),
-      cz = (v) => Math.floor((v - z0) / CELL);
+  function within(
+    xa: number,
+    xb: number,
+    za: number,
+    zb: number,
+    fn: (sample: number, cell: number) => void,
+  ) {
+    const cx = (v: number) => Math.floor((v - x0) / CELL),
+      cz = (v: number) => Math.floor((v - z0) / CELL);
     for (let z = Math.max(0, cz(za)); z <= Math.min(H - 1, cz(zb)); z++)
       for (let x = Math.max(0, cx(xa)); x <= Math.min(W - 1, cx(xb)); x++) {
         const k = z * W + x;
@@ -355,21 +401,26 @@ export function reconstruct(p) {
     }),
     solid = wall.slice();
   // Close scan gaps, and full-height doorways that continue a wall on both sides.
-  function bridge(length, count, at) {
+  function bridge(
+    length: number,
+    count: number,
+    at: (row: number, k: number) => number,
+  ) {
     for (let r = 1; r < count - 1; r++) {
-      const hit = (k) =>
+      const hit = (k: number) =>
         wall[at(r - 1, k)] || wall[at(r, k)] || wall[at(r + 1, k)];
-      let last = null;
+      let last: { from: number; end: number } | null = null;
       for (let k = 0; k < length; k++) {
         if (!hit(k)) continue;
         const from = k;
         while (k < length && hit(k)) k++;
-        const gap = last ? from - last.end : Infinity;
+        const gap: number = last ? from - last.end : Infinity;
         if (
-          gap <= 4 ||
-          (gap <= 24 && last.end - last.from >= 6 && k - from >= 6)
+          last &&
+          (gap <= 4 ||
+            (gap <= 24 && last.end - last.from >= 6 && k - from >= 6))
         )
-          for (let g = last.end; g < from; g++) solid[at(r, g)] = 1;
+          for (let g: number = last.end; g < from; g++) solid[at(r, g)] = 1;
         last = { from, end: k };
       }
     }
@@ -377,7 +428,10 @@ export function reconstruct(p) {
   bridge(W, H, (z, x) => z * W + x);
   bridge(H, W, (x, z) => z * W + x);
 
-  const found = [];
+  const found: {
+    key: number;
+    box: { l: number; t: number; r: number; b: number };
+  }[] = [];
   const label = regions(invert(solid), W, H, (list, key) => {
     if (list.length * CELL ** 2 < 0.8) return;
     const box = { l: W, t: H, r: 0, b: 0 };
@@ -396,7 +450,7 @@ export function reconstruct(p) {
     found.push({ key, box });
   });
 
-  const rooms = [];
+  const rooms: Draft[] = [];
   for (const { key, box } of found) {
     // Work in a padded local mask with lamps and pillars filled in.
     const w = box.r - box.l + 3,
@@ -422,8 +476,8 @@ export function reconstruct(p) {
 
     // Angled walls first, so their stair-stepped cells do not read as short
     // square walls. Lines are kept in mask cells and in measured metres.
-    const slants = [],
-      angled = new Set(),
+    const slants: Slant[] = [],
+      angled = new Set<string>(),
       ox = x0 + (box.l - 1) * CELL,
       oz = z0 + (box.t - 1) * CELL,
       ring = trace(mask, w, h),
@@ -435,7 +489,7 @@ export function reconstruct(p) {
         length = Math.hypot(b.x - a.x, b.z - a.z);
       if (length < 8 || Math.min(Math.abs(b.x - a.x), Math.abs(b.z - a.z)) < 3)
         return;
-      const steps = [];
+      const steps: Line[] = [];
       for (let i = from; i < to; i++) steps.push(ring[i % ring.length]);
       const trim = Math.floor(steps.length * 0.12),
         cell = fit(
@@ -453,8 +507,8 @@ export function reconstruct(p) {
       // Settle the line on the wall face nearest the room.
       let covered = 0;
       for (const band of [0.05, 0.03, 0.02]) {
-        const hits = [],
-          h = Array(20).fill(0),
+        const hits: Point[] = [],
+          h: number[] = Array(20).fill(0),
           rx = Math.abs(line.dx) * reach + 0.2,
           rz = Math.abs(line.dz) * reach + 0.2;
         within(line.x - rx, line.x + rx, line.z - rz, line.z + rz, (i) => {
@@ -505,8 +559,8 @@ export function reconstruct(p) {
       )
         return;
       // Cells blunt a sharp corner, so skip the stub at either end as well.
-      const stub = (i) => {
-        const from = bends.at(i % bends.length),
+      const stub = (i: number) => {
+        const from = bends.at(i % bends.length)!,
           to = bends[(i + 1 + bends.length) % bends.length],
           n = (to - from + ring.length) % ring.length;
         return n > 12 ||
@@ -532,13 +586,14 @@ export function reconstruct(p) {
     });
 
     // Find long straight boundaries, then measure the wall face from the samples.
-    function lines(vertical) {
+    function lines(vertical: boolean) {
       const count = vertical ? w : h,
         length = vertical ? h : w,
-        cell = (i, j) => (vertical ? mask[j * w + i] : mask[i * w + j]),
-        weight = Array(count).fill(0),
-        side = Array(count).fill(0),
-        rows = Array.from({ length: count }, () => []);
+        cell = (i: number, j: number) =>
+          vertical ? mask[j * w + i] : mask[i * w + j],
+        weight: number[] = Array(count).fill(0),
+        side: number[] = Array(count).fill(0),
+        rows: number[][] = Array.from({ length: count }, () => []);
       for (let i = 1; i < count; i++)
         for (let j = 0; j < length; j++) {
           const change = cell(i, j) - cell(i - 1, j);
@@ -549,13 +604,14 @@ export function reconstruct(p) {
           rows[i].push(j);
         }
       const strength = smooth(weight),
-        list = [];
+        list: Straight[] = [];
       const ranked = strength
         .map((v, i) => [v, weight[i], i])
         .filter(([v]) => v >= 6)
         .sort((a, b) => b[0] - a[0] || b[1] - a[1]);
       for (const [v, , i] of ranked)
-        if (list.every((o) => Math.abs(o.i - i) > 2)) list.push({ i, v });
+        if (list.every((o) => Math.abs(o.i - i) > 2))
+          list.push({ i, v, at: 0 });
       const origin = vertical
           ? x0 + (box.l - 1) * CELL
           : z0 + (box.t - 1) * CELL,
@@ -565,13 +621,16 @@ export function reconstruct(p) {
         const near = [o.i - 1, o.i, o.i + 1],
           inward = Math.sign(near.reduce((t, i) => t + (side[i] || 0), 0)) || 1,
           edge = origin + o.i * CELL,
-          h = Array(20).fill(0);
+          h: number[] = Array(20).fill(0);
         for (const j of new Set(near.flatMap((i) => rows[i] || []))) {
           const from = cross + j * CELL + 0.001,
             to = from + CELL - 0.002,
             a = edge - 0.13,
-            b = edge + 0.13;
-          within(...(vertical ? [a, b, from, to] : [from, to, a, b]), (k) => {
+            b = edge + 0.13,
+            strip: [number, number, number, number] = vertical
+              ? [a, b, from, to]
+              : [from, to, a, b];
+          within(...strip, (k) => {
             const y = p[k * 3 + 1],
               out = (edge - value[k]) * inward + 0.08;
             if (y > floor + 0.3 && y < ceiling - 0.08 && out >= 0 && out < 0.2)
@@ -595,24 +654,25 @@ export function reconstruct(p) {
     const xs = lines(true),
       zs = lines(false);
     // An angled wall can reach past the last square one.
+    const sides: [Straight[], "x" | "z", number][] = [
+      [xs, "x", ox],
+      [zs, "z", oz],
+    ];
     if (slants.length)
-      for (const [list, k, origin] of [
-        [xs, "x", ox],
-        [zs, "z", oz],
-      ]) {
+      for (const [list, k, origin] of sides) {
         const all = ring.map((e) => e[k]),
           low = all.reduce((a, b) => Math.min(a, b)),
           high = all.reduce((a, b) => Math.max(a, b)),
-          line = (i) => ({ i, at: origin + i * CELL, v: 0.01 });
+          line = (i: number) => ({ i, at: origin + i * CELL, v: 0.01 });
         if (!list.length || list[0].i - low > 2) list.unshift(line(low - 4));
-        if (high - list.at(-1).i > 2) list.push(line(high + 4));
+        if (high - list.at(-1)!.i > 2) list.push(line(high + 4));
       }
     if (xs.length > 1 && zs.length > 1)
-      rooms.push({ key, w, h, mask, xs, zs, slants });
+      rooms.push({ key, w, h, mask, xs, zs, slants, poly: [], size: 0 });
   }
 
   // Thin partitions seen from both rooms must land on one line, not cross.
-  for (const axis of ["xs", "zs"]) {
+  for (const axis of ["xs", "zs"] as const) {
     const all = rooms.flatMap((r) => r[axis]).sort((a, b) => a.at - b.at);
     for (let i = 0; i < all.length; ) {
       let j = i + 1;
@@ -626,7 +686,7 @@ export function reconstruct(p) {
     }
   }
   for (const r of rooms) {
-    const parts = [];
+    const parts: Point[][][] = [];
     for (let a = 1; a < r.xs.length; a++)
       for (let b = 1; b < r.zs.length; b++) {
         const [l, right, t, bottom] = [
@@ -648,8 +708,8 @@ export function reconstruct(p) {
             ),
           ),
           // Count room cells on each side of every angled wall in this tile.
-          total = {},
-          inside = {};
+          total: Record<string, number> = {},
+          inside: Record<string, number> = {};
         for (let z = t.i; z < bottom.i; z++)
           for (let x = l.i; x < right.i; x++) {
             let side = "";
@@ -659,7 +719,7 @@ export function reconstruct(p) {
             if (x >= 0 && z >= 0 && x < r.w && z < r.h && r.mask[z * r.w + x])
               inside[side] = (inside[side] || 0) + 1;
           }
-        let pieces = [
+        let pieces: [string, Point[]][] = [
           [
             "",
             [
@@ -673,17 +733,17 @@ export function reconstruct(p) {
         for (const { line } of through)
           pieces = pieces.flatMap(([side, poly]) =>
             cut(poly, line)
-              .map((v, i) => [side + i, v])
+              .map((v, i): [string, Point[]] => [side + i, v])
               .filter(([, v]) => v.length > 2 && ringArea(v) > 1e-5),
           );
         for (const [side, poly] of pieces)
           if ((inside[side] || 0) * 2 > (total[side] || 0)) parts.push([poly]);
       }
-    r.poly = parts.length ? clip.union(...parts) : [];
+    r.poly = parts.length ? clip.union(parts[0], ...parts.slice(1)) : [];
     r.size = Math.max(0, ...r.poly.map((v) => ringArea(v[0])));
   }
   rooms.sort((a, b) => b.size - a.size);
-  const kept = [];
+  const kept: Draft[] = [];
   let dropped = 0;
   for (const r of rooms) {
     for (const o of kept)
@@ -712,16 +772,17 @@ export function reconstruct(p) {
     ]);
     return Math.abs(p[0] - q[0]) > 0.5 ? p[0] - q[0] : p[1] - q[1];
   });
-  const result = kept.map((r, i) =>
-    shaped(
+  const result: DetectedRoom[] = kept.map((r, i) => ({
+    ...shaped(
       room("Room " + (i + 1), 0, 0, 1, 1),
       r.poly[0][0].map(([x, z]) => [x - left, z - near]),
     ),
-  );
+    openings: [],
+  }));
 
   // Rooms can have lower ceilings than the tallest one.
   const byKey = new Map(kept.map((r, i) => [r.key, i])),
-    tops = kept.map(() =>
+    tops: number[][] = kept.map(() =>
       Array(Math.ceil((ceiling - floor + 0.5) / 0.02)).fill(0),
     );
   for (let i = 0; i < n; i++) {
@@ -736,7 +797,7 @@ export function reconstruct(p) {
     r.height = round(enough ? (bin + 0.5) * 0.02 : ceiling - floor);
   });
 
-  const at = (e, along, out) => [
+  const at = (e: Edge, along: number, out: number) => [
     e.ax + left + e.dx * along + e.nx * out,
     e.az + near + e.dz * along + e.nz * out,
   ];
@@ -744,16 +805,15 @@ export function reconstruct(p) {
     matched = 0;
   result.forEach((r, index) => {
     const key = kept[index].key;
-    r.openings = [];
     for (const e of edges(r)) {
       const w = Math.floor(e.length / CELL),
         h = Math.floor((r.height - 0.1) / CELL);
       if (w < 7) continue;
       let face = new Uint8Array(w * h),
         front = new Uint8Array(w * h);
-      const hits = [],
-        seen = [],
-        lintel = Array.from({ length: w }, () => []),
+      const hits: Point[] = [],
+        seen: number[][] = [],
+        lintel: number[][] = Array.from({ length: w }, () => []),
         reach = [
           at(e, 0, 0.14),
           at(e, 0, -0.9),
@@ -818,8 +878,14 @@ export function reconstruct(p) {
           base = 0.05 + hole.y * CELL,
           top = 0.05 + (hole.y + hole.h) * CELL;
         // Sharpen cell edges with the nearest wall samples.
-        const refine = (value, axis, q, from, to) => {
-          const o = 1 - axis,
+        const refine = (
+          value: number,
+          axis: 0 | 1,
+          q: number,
+          from: number,
+          to: number,
+        ) => {
+          const o = axis ? 0 : 1,
             [low, high] = axis
               ? [a + 0.05, b - 0.05]
               : [base + 0.05, top - 0.05],
@@ -843,7 +909,7 @@ export function reconstruct(p) {
         [a, b, base, top] = sides;
         const width = b - a,
           height = top - base;
-        let kind;
+        let kind: OpeningKind;
         if (!base && top >= 1.8 && width >= 0.55)
           kind = width <= 1.3 ? "door" : "opening";
         else if (
@@ -877,14 +943,14 @@ export function reconstruct(p) {
       const e = edges(r)[o.edge],
         mid = o.at * e.length;
       return !facing(plan, r, e).some((f) =>
-        f.room.openings.some((q) => {
+        (f.room.openings || []).some((q) => {
           if (q.edge !== f.edge.index) return false;
           const other = f.from + (1 - q.at) * f.edge.length;
           return (
             Math.abs(other - mid) < (q.width + o.width) / 4 &&
             (q.kind === "window" ? 0 : 1) * 1000 +
               q.width -
-              result.indexOf(f.room) / 1e6 >
+              result.indexOf(f.room as DetectedRoom) / 1e6 >
               (o.kind === "window" ? 0 : 1) * 1000 +
                 o.width -
                 result.indexOf(r) / 1e6
@@ -909,7 +975,7 @@ export function reconstruct(p) {
     )
       matched++;
   }
-  const notes = [];
+  const notes: string[] = [];
   if (matched < strip * 0.6)
     notes.push("Much of the scan did not match a straight, closed room.");
   if (dropped) notes.push(`${dropped} overlapping area left out.`);

@@ -3,18 +3,18 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { readProject } from "../src/model.js";
+import { readProject } from "../src/model.ts";
 
-const bin = fileURLToPath(new URL("../bin/housing-kit.js", import.meta.url));
-function setup(t) {
+const bin = fileURLToPath(new URL("../bin/housing-kit.ts", import.meta.url));
+function setup(t: TestContext) {
   // A space in the path catches unquoted arguments.
   const dir = mkdtempSync(join(tmpdir(), "housing kit "));
   t.after(() => rmSync(dir, { recursive: true }));
   return {
     dir,
-    run: (...args) =>
+    run: (...args: string[]) =>
       spawnSync(process.execPath, [bin, ...args], {
         cwd: dir,
         encoding: "utf8",
@@ -31,9 +31,11 @@ test("turns a scan into a project the planner can open", (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /1 angled wall\b/);
   assert.match(result.stdout, /hide 1 wall area/);
-  const d = readProject(JSON.parse(readFileSync(join(dir, "plan.json"))));
+  const d = readProject(
+    JSON.parse(readFileSync(join(dir, "plan.json"), "utf8")),
+  );
   assert.deepEqual(
-    d.rooms.map((r) => r.shape.length),
+    d.rooms.map((r) => r.shape?.length),
     [6, 5],
   );
   assert.match(readFileSync(join(dir, "plan.svg"), "utf8"), /^<svg /);
@@ -46,7 +48,7 @@ test("turns a scan into a project the planner can open", (t) => {
 test("reads a GLB whose images Node cannot decode", (t) => {
   const { dir, run } = setup(t),
     [w, h, d] = [4, 2.5, 3],
-    corner = (i) => [i & 1 ? w : 0, i & 2 ? h : 0, i & 4 ? d : 0],
+    corner = (i: number) => [i & 1 ? w : 0, i & 2 ? h : 0, i & 4 ? d : 0],
     faces = [
       [0, 1, 5, 4],
       [2, 3, 7, 6],
@@ -58,7 +60,8 @@ test("reads a GLB whose images Node cannot decode", (t) => {
     points = Float32Array.from(
       faces.flatMap(([a, b, c, e]) => [a, b, c, a, c, e].flatMap(corner)),
     ),
-    pad = (body) => Buffer.concat([body, Buffer.alloc(-body.length & 3, " ")]),
+    pad = (body: Buffer) =>
+      Buffer.concat([body, Buffer.alloc(-body.length & 3, " ")]),
     text = pad(
       Buffer.from(
         JSON.stringify({
@@ -115,7 +118,7 @@ test("writes receipts that hold the measured result", (t) => {
     result = run("check", "--out", "out");
   assert.equal(result.status, 0, result.stdout);
   const schema = JSON.parse(
-      readFileSync(new URL("../schema/receipt.json", import.meta.url)),
+      readFileSync(new URL("../schema/receipt.json", import.meta.url), "utf8"),
     ),
     receipts = readFileSync(join(dir, "out", "receipts.jsonl"), "utf8")
       .trim()
