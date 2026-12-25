@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src data: blob:;media-src blob:;connect-src blob: data:;base-uri 'none';form-action 'none'"
+    />
+    <title>Housing Kit · Local planner</title>
+    <style>
+      /*style*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <b
+        ><svg
+          viewBox="0 0 32 32"
+          width="30"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3"
+        >
+          <path d="M3 29V3H29V29H14V16H3M14 3V9M22 16H29" /></svg
+        >Housing Kit</b
+      ><button id="project"></button><span id="saved"></span
+      ><button id="undo">Undo</button><button id="export">Export</button
+      ><button class="primary" id="import">Import files</button>
+    </header>
+    <main>
+      <aside id="library"></aside>
+      <section>
+        <nav>
+          <button id="plan">Plan</button><button id="model">3D</button
+          ><button id="capture">Capture</button
+          ><button id="source">Original</button>
+        </nav>
+        <div id="stage"></div>
+        <div id="hint"></div>
+      </section>
+      <aside id="panel"></aside>
+    </main>
+    <dialog></dialog>
+    <input
+      type="file"
+      id="pick"
+      hidden
+      multiple
+      accept=".obj,.ply,.glb,image/*,video/*"
+    /><input type="file" id="load" hidden accept=".json" />
+    <div role="alert" hidden></div>
+    <script>
+      /*bundle*/
+    </script>
+  </body>
+</html>

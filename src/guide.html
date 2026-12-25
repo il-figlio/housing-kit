@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Housing Kit · Home capture</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #183435;
+        background: #fff;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        --accent: #00665b;
+        --line: #d4dfdc;
+      }
+      main {
+        max-width: 1060px;
+        margin: auto;
+        padding: 20px;
+      }
+      header,
+      nav,
+      .row,
+      footer {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 8px;
+      }
+      h1 {
+        letter-spacing: -1px;
+        font-size: 26px;
+      }
+      h2 {
+        font-size: 21px;
+      }
+      h3 {
+        font-size: 16px;
+        margin-top: 16px;
+      }
+      button,
+      input,
+      select,
+      .button,
+      textarea {
+        background: white;
+        color: inherit;
+        border: 1px solid #b6cac6;
+        padding: 9px 12px;
+        border-radius: 7px;
+        font: inherit;
+        min-height: 42px;
+        max-width: 100%;
+      }
+      button,
+      .button,
+      summary {
+        cursor: pointer;
+        font-weight: 550;
+      }
+      button:hover,
+      .button:hover {
+        background: #e3f1eb;
+      }
+      button.primary,
+      .button.primary,
+      button[aria-current] {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+      }
+      input,
+      textarea,
+      select {
+        display: block;
+        width: 100%;
+        font-size: 16px;
+      }
+      summary {
+        color: var(--accent);
+        padding: 8px 0;
+      }
+      label,
+      small,
+      figcaption {
+        font-size: 13px;
+        color: #496260;
+      }
+      nav {
+        padding: 14px 0;
+      }
+      figure {
+        margin: 0;
+      }
+      #work {
+        display: grid;
+        grid-template-columns: 1.45fr 1fr;
+        gap: 28px;
+      }
+      #map {
+        background: #f1f5f3;
+        border-radius: 12px;
+      }
+      svg {
+        width: 100%;
+        display: block;
+        height: 420px;
+      }
+      figcaption {
+        padding: 8px 0;
+      }
+      form {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .span {
+        grid-column: span 2;
+      }
+      ol {
+        padding-left: 23px;
+      }
+      li {
+        padding: 4px 0;
+      }
+      li::marker,
+      strong {
+        color: var(--accent);
+        font-weight: 650;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        margin: 12px 0;
+      }
+      #message {
+        color: #8d3810;
+        font-size: 14px;
+      }
+      #print {
+        display: none;
+      }
+      #files {
+        word-break: break-word;
+        padding: 0;
+        list-style: none;
+      }
+      #files li {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      #files button {
+        font-size: 13px;
+      }
+      footer {
+        margin-top: 16px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      textarea {
+        resize: vertical;
+      }
+      .button:focus-within {
+        outline: 2px solid var(--accent);
+      }
+      .button input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        min-height: 1px;
+        height: 1px;
+        padding: 0;
+      }
+      #intro {
+        margin-top: 14px;
+      }
+      #map svg {
+        touch-action: manipulation;
+      }
+      @media (max-width: 740px) {
+        main {
+          padding: 12px;
+        }
+        #work {
+          display: block;
+        }
+        svg {
+          height: 300px;
+        }
+        header .row {
+          font-size: 13px;
+        }
+        nav {
+          flex-wrap: nowrap;
+          overflow: auto;
+        }
+        nav button {
+          flex: none;
+        }
+        aside {
+          margin-top: 15px;
+        }
+      }
+      @media print {
+        @page {
+          margin: 14mm;
+        }
+        main {
+          display: none;
+        }
+        #print {
+          display: block;
+        }
+        article {
+          break-after: page;
+        }
+        article:last-child {
+          break-after: auto;
+        }
+        article svg {
+          height: 38vh;
+        }
+        article p,
+        article li {
+          font-size: 13px;
+        }
+        article h2 {
+          margin-top: 16px;
+        }
+        article {
+          overflow-wrap: anywhere;
+        }
+        body {
+          print-color-adjust: exact;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Housing Kit</h1>
+        <div class="row">
+          <label class="button"
+            >Open index<input id="open" type="file" accept=".json" /></label
+          ><button id="save">Save index</button
+          ><button id="pdf" class="primary">Print / PDF</button>
+        </div>
+      </header>
+      <p id="intro">
+        Start with a walkthrough, then record each room. Replace the example
+        with your own measurements.
+      </p>
+      <small
+        >Offline · No uploads. Save an index before closing. It contains room
+        details, notes and filenames, never the recordings.</small
+      >
+      <nav aria-label="Rooms"></nav>
+      <p id="message" role="status"></p>
+      <div id="work">
+        <figure>
+          <div id="map"></div>
+          <figcaption id="caption"></figcaption>
+          <div class="row">
+            <button id="add">+ Add room</button
+            ><button id="svg">Export plan SVG</button
+            ><button id="reset">Start blank</button>
+          </div>
+          <details id="edit">
+            <summary>Room measurements and position</summary>
+            <form id="room">
+              <label class="span"
+                >Room name<input required maxlength="48" name="title"
+              /></label>
+              <label class="span"
+                >Units<select name="unit">
+                  <option value="1">Metres</option>
+                  <option value="0.3048">Decimal feet</option>
+                </select></label
+              >
+              <label
+                >Width<input
+                  name="w"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required /></label
+              ><label
+                >Depth<input
+                  name="h"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required
+              /></label>
+              <label
+                >Left offset<input
+                  name="x"
+                  type="number"
+                  step="any"
+                  required /></label
+              ><label
+                >Top offset<input name="y" type="number" step="any" required
+              /></label>
+              <small class="span"
+                >Look down at the plan. Use the same origin for every room. To
+                put a room to the right, add the first room’s width to its left
+                offset. Split an L shape into rectangles. Wall thickness is
+                excluded.</small
+              >
+              <div class="row span">
+                <button class="primary">Apply room</button
+                ><button id="remove" type="button">Remove room</button>
+              </div>
+            </form>
+          </details>
+          <details>
+            <summary>Tools, scale and privacy</summary>
+            <p>
+              Use a phone or camera and a tape or laser measure. A scanner is
+              optional. If available, export its model alongside your clips.
+              Record a room width, a perpendicular depth and a separate check
+              span between fixed edges. Note ceiling height and units. Recheck
+              before ordering furniture.
+            </p>
+            <p>
+              Leave belongings in place. Capture bare finishes and second angles
+              around obstructions. Mark hidden areas as estimates. Keep people,
+              screens, reflections and identifying documents out of frame.
+              Photograph items separately only if you want them as overlays.
+            </p>
+          </details>
+        </figure>
+        <aside>
+          <h2 id="heading"></h2>
+          <div id="steps"></div>
+          <h3>Capture index</h3>
+          <label class="button" style="display: inline-block"
+            >Index local files<input id="media" type="file" multiple
+          /></label>
+          <ul id="files"></ul>
+          <label
+            >Measurements, gaps and retakes<textarea
+              rows="3"
+              id="notes"
+              maxlength="800"
+              placeholder="Door width, outlet positions, hidden corners…"
+            ></textarea>
+          </label>
+          <footer>
+            <button id="done"></button
+            ><button class="primary" id="next">Next →</button>
+          </footer>
+        </aside>
+      </div>
+    </main>
+    <div id="print"></div>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        form = $("#room"),
+        field = (k) => form.elements.namedItem(k);
+      const entry = () => ({ notes: "", files: [], done: false });
+      const fresh = () => ({ version: 1, walk: entry(), rooms: [] });
+      let data = fresh(),
+        index = -1,
+        unit = 1,
+        adding = false,
+        dirty = false;
+      data.rooms = [
+        { ...entry(), title: "Example room", x: 0, y: 0, w: 4, h: 3 },
+      ];
+      const selected = () => data.rooms[index] || data.walk;
+      const esc = (s) =>
+        s
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;");
+      const fmt = (x) => +(x / unit).toFixed(4),
+        units = () => (unit === 1 ? "m" : "ft");
+      const title = (i) => (i < 0 ? "Walkthrough" : data.rooms[i].title);
+      function instructions(i) {
+        return i < 0
+          ? `<p>Film one continuous pass at walking pace. Use landscape, 1×, and steady light. Try 4K at 30 fps if supported.</p><ol><li>Start inside the entrance. Show the door, adjacent corners and floor.</li><li>Follow a clear route to each room. Pause at both sides of each doorway and overlap the views.</li><li>Return to the start. Make a separate pass for stairs or another floor.</li></ol><p>Measure each room before drawing it. Add rooms in filming order.</p>`
+          : `<p>Allow 30–60 seconds. Enter through the actual door. Use the suggested stops only where clear.</p><ol type="A"><li>From near the lower left on the map, aim across the room. Sweep from baseboard to ceiling.</li><li>Move safely to the opposite side. Look back at the first corner and record both wall ends.</li><li>Face the far wall. Pan across openings, built-ins, utilities and changes in height.</li></ol><p>For automatic floor plans, repeat the room with a 3D scanning app and export GLB, OBJ or PLY. Open curtains and interior doors, and sweep every wall up to the ceiling. Video alone is a reference.</p><p>Finish at the door. Take another angle on hidden edges. For wet rooms stay on dry flooring. For kitchens show both counter runs.</p>`;
+      }
+      function map(i) {
+        const rooms = i < 0 ? data.rooms : [data.rooms[i]];
+        if (!rooms.length) return "";
+        const x = Math.min(...rooms.map((r) => r.x)),
+          y = Math.min(...rooms.map((r) => r.y)),
+          w = Math.max(...rooms.map((r) => r.x + r.w)) - x,
+          h = Math.max(...rooms.map((r) => r.y + r.h)) - y;
+        const pad = Math.max(w, h) * 0.09;
+        let out = `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Measured rectangles for ${esc(title(i)).replaceAll('"', "&quot;")}" viewBox="${x - pad} ${y - pad} ${w + 2 * pad} ${h + 2 * pad}" font-family="sans-serif" text-anchor="middle" fill="#163c3b">`;
+        // Largest clear rectangle of an L-shaped room, for its label and stops
+        const clear = (r) => {
+          const [u, v, a, b] = r.core || [0, 0, 1, 1];
+          return { x: r.x + u * r.w, y: r.y + v * r.h, w: a * r.w, h: b * r.h };
+        };
+        for (const r of rooms) {
+          const c = clear(r),
+            corners = r.shape || [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+              [0, 1],
+            ];
+          const size = Math.min(
+            pad * 0.55,
+            c.h * 0.15,
+            c.w / Math.max(8, r.title.length),
+          );
+          out += `<polygon points="${corners.map(([u, v]) => `${r.x + u * r.w},${r.y + v * r.h}`).join(" ")}" stroke="#193e3b" stroke-width="${pad * 0.064}" fill="white"/><g font-size="${size}" transform="translate(${c.x + c.w / 2} ${c.y + c.h / 2})"><text font-weight="bold">${esc(r.title)}</text><text y="${size * 1.32}" font-size="${Math.min(size * 0.82, c.w / 15)}">${fmt(r.w)} × ${fmt(r.h)} ${units()}</text></g>`;
+        }
+        if (i >= 0) {
+          const c = clear(rooms[0]),
+            s = Math.min(c.w, c.h) * 0.055;
+          for (const [a, b, letter] of [
+            [0.15, 0.82, "A"],
+            [0.85, 0.18, "B"],
+            [0.79, 0.82, "C"],
+          ]) {
+            const angle =
+              letter === "C"
+                ? -90
+                : (Math.atan2((0.5 - b) * c.h, (0.5 - a) * c.w) * 180) /
+                  Math.PI;
+            out += `<g transform="translate(${c.x + a * c.w} ${c.y + b * c.h}) scale(${s})"><g transform="rotate(${angle})" fill="#00665b"><path fill-opacity=".14" d="M0 0L3 -1.4V1.4Z"/><path d="M0 -.12H1.85V-.5L2.7 0 1.85 .5V.12H0Z"/></g><circle r="1" fill="#00665b"/><text fill="white" font-weight="bold" font-size="1.1" y=".38">${letter}</text></g>`;
+          }
+        }
+        return out + "</svg>";
+      }
+      function fillRoom(r) {
+        field("title").value = r.title;
+        for (const k of ["x", "y", "w", "h"]) field(k).value = fmt(r[k]);
+        $("#remove").hidden = adding;
+      }
+      function render() {
+        const r = selected();
+        $("#message").textContent = "";
+        $("nav").replaceChildren();
+        [data.walk, ...data.rooms].forEach((v, j) => {
+          let b = document.createElement("button");
+          b.textContent = (v.done ? "✓ " : "") + title(j - 1);
+          if (index === j - 1) b.setAttribute("aria-current", "page");
+          b.onclick = () => go(j - 1);
+          $("nav").append(b);
+        });
+        $("#heading").textContent = title(index);
+        $("#steps").innerHTML = instructions(index);
+        $("#map").innerHTML = map(index);
+        $("#caption").textContent =
+          index < 0
+            ? "Measured sketch · Select a room above for camera positions."
+            : "Letters mark where to stand. Arrows show where to aim. Adjust for obstacles.";
+        $("#svg").disabled = !data.rooms.length;
+        $("#edit").hidden = index < 0;
+        $("#edit").open = false;
+        adding = false;
+        if (index >= 0) fillRoom(r);
+        $("#notes").value = r.notes;
+        $("#done").textContent = r.done ? "✓ Recorded" : "Mark recorded";
+        $("#next").textContent =
+          index + 1 === data.rooms.length
+            ? index < 0
+              ? "Add room"
+              : "Overview"
+            : "Next →";
+        $("#files").replaceChildren();
+        r.files.forEach((f, j) => {
+          const li = document.createElement("li"),
+            b = document.createElement("button");
+          li.textContent = f;
+          b.textContent = "Unlink";
+          b.onclick = () => {
+            r.files.splice(j, 1);
+            dirty = true;
+            render();
+          };
+          li.append(b);
+          $("#files").append(li);
+        });
+      }
+      function go(i) {
+        index = i;
+        render();
+        location.hash = String(i + 1);
+        $("nav [aria-current]").scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+        });
+        scrollTo(0, 0);
+      }
+      $("#notes").oninput = (e) => {
+        selected().notes = e.target.value;
+        dirty = true;
+      };
+      $("#media").onchange = (e) => {
+        const r = selected();
+        for (const f of e.target.files)
+          if (!r.files.includes(f.name)) r.files.push(f.name);
+        e.target.value = "";
+        dirty = true;
+        render();
+      };
+      $("#done").onclick = () => {
+        selected().done = !selected().done;
+        dirty = true;
+        render();
+      };
+      $("#next").onclick = () =>
+        data.rooms.length
+          ? go(index + 1 < data.rooms.length ? index + 1 : -1)
+          : $("#add").click();
+      $("#add").onclick = () => {
+        adding = true;
+        $("#edit").hidden = false;
+        $("#edit").open = true;
+        fillRoom({
+          title: "",
+          x: Math.max(0, ...data.rooms.map((r) => r.x + r.w)),
+          y: 0,
+          w: 3,
+          h: 3,
+        });
+        field("title").focus();
+      };
+      field("unit").onchange = () => {
+        const old = unit;
+        unit = +field("unit").value;
+        for (const k of ["x", "y", "w", "h"])
+          if (field(k).value) field(k).value = fmt(+field(k).value * old);
+        $("#map").innerHTML = map(index);
+      };
+      function validate(d) {
+        if (d.version !== 1 || !Array.isArray(d.rooms) || d.rooms.length > 100)
+          throw Error("Expected a Housing Kit index with up to 100 rooms.");
+        const text = (s, n) => typeof s === "string" && s.length <= n;
+        for (const r of [d.walk, ...d.rooms])
+          if (
+            !r ||
+            !text(r.notes, 800) ||
+            !Array.isArray(r.files) ||
+            !r.files.every((s) => text(s, 1024)) ||
+            typeof r.done !== "boolean"
+          )
+            throw Error("Invalid capture notes.");
+        d.rooms.forEach((r, i) => {
+          if (
+            !text(r.title, 48) ||
+            !r.title.trim() ||
+            ![r.x, r.y, r.w, r.h].every(
+              (v) => Number.isFinite(v) && Math.abs(v) <= 10000,
+            ) ||
+            r.w < 0.1 ||
+            r.h < 0.1
+          )
+            throw Error("Enter a room name and dimensions of at least 10 cm.");
+          const fractions = (v) =>
+            Array.isArray(v) &&
+            v.every((n) => Number.isFinite(n) && n >= 0 && n <= 1.001);
+          if (
+            r.shape !== undefined &&
+            (!Array.isArray(r.shape) ||
+              r.shape.length < 3 ||
+              r.shape.length > 200 ||
+              !r.shape.every((v) => fractions(v) && v.length === 2) ||
+              !fractions(r.core) ||
+              r.core.length !== 4)
+          )
+            throw Error("Invalid room shape.");
+          for (const a of d.rooms.slice(0, i))
+            if (
+              a.title === r.title ||
+              (Math.min(a.x + a.w, r.x + r.w) - Math.max(a.x, r.x) > 0.001 &&
+                Math.min(a.y + a.h, r.y + r.h) - Math.max(a.y, r.y) > 0.001 &&
+                !a.shape &&
+                !r.shape)
+            )
+              throw Error(
+                "Use unique room names and adjust offsets so rooms do not overlap.",
+              );
+        });
+      }
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const copy = structuredClone(data),
+          i = adding ? copy.rooms.length : index,
+          r = adding ? entry() : copy.rooms[i];
+        r.title = field("title").value.trim();
+        for (const k of ["x", "y", "w", "h"]) r[k] = +field(k).value * unit;
+        copy.rooms[i] = r;
+        try {
+          validate(copy);
+          data = copy;
+          dirty = true;
+          go(i);
+        } catch (e) {
+          $("#message").textContent = e.message;
+          $("#message").scrollIntoView({ block: "center" });
+        }
+      };
+      $("#remove").onclick = () => {
+        if (confirm("Remove this room and its index entries?")) {
+          data.rooms.splice(index, 1);
+          dirty = true;
+          go(-1);
+        }
+      };
+      $("#reset").onclick = () => {
+        if (!dirty || confirm("Clear unsaved notes and rooms?")) {
+          data = fresh();
+          dirty = false;
+          go(-1);
+          $("#add").click();
+        }
+      };
+      function download(name, body, type) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([body], { type }));
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      }
+      $("#save").onclick = () => {
+        download(
+          "capture-index.json",
+          JSON.stringify({ ...data, unit }, null, 2),
+          "application/json",
+        );
+        dirty = false;
+      };
+      $("#svg").onclick = () =>
+        download("floor-plan.svg", map(-1), "image/svg+xml");
+      $("#open").onchange = async (e) => {
+        const f = e.target.files[0];
+        e.target.value = "";
+        if (!f || (dirty && !confirm("Replace unsaved work with this index?")))
+          return;
+        try {
+          const next = JSON.parse(await f.text());
+          validate(next);
+          unit = next.unit === 0.3048 ? 0.3048 : 1;
+          field("unit").value = String(unit);
+          data = next;
+          dirty = false;
+          go(-1);
+        } catch (e) {
+          $("#message").textContent = "Could not open file. " + e.message;
+        }
+      };
+      $("#pdf").onclick = () => print();
+      onbeforeprint = () => {
+        $("#print").innerHTML = [data.walk, ...data.rooms]
+          .map(
+            (r, j) =>
+              `<article><strong>Housing Kit · ${j + 1} / ${data.rooms.length + 1} · ${r.done ? "Recorded" : "To film"}</strong><h2>${esc(title(j - 1))}</h2>${map(j - 1)}${instructions(j - 1)}<p>${j ? "A, B, C mark suggested stops. Arrows show where to aim. Work around obstacles." : "Measure width, depth and a check span. Note units. These sketches omit wall thickness."}</p><p>Leave belongings in place. Capture clean finishes. Avoid private details and reflections.</p><h3>Measurements and gaps</h3><p style="white-space:pre-wrap">${esc(r.notes) || "___________________________________________________"}</p></article>`,
+          )
+          .join("");
+      };
+      onbeforeunload = (e) => {
+        if (dirty) {
+          e.preventDefault();
+          e.returnValue = true;
+        }
+      };
+      onhashchange = () => {
+        const i = Number(location.hash.slice(1)) - 1;
+        if (index === i && $("nav button")) return;
+        index = Number.isInteger(i) && data.rooms[i] ? i : -1;
+        render();
+      };
+      onhashchange();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+Housing Kit
+Copyright 2026 il-figlio
+
+The browser build includes Three.js, polygon-clipping, SplayTree and
+robust-predicates. See THIRD_PARTY_NOTICES.md for their licenses.
+All example homes and scans are invented.

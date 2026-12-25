@@ -1,0 +1,30 @@
+{
+  "name": "housing-kit",
+  "version": "0.3.0",
+  "description": "Turn a 3D scan of a home into an editable floor plan, offline",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "bin": {
+    "housing-kit": "bin/housing-kit.js"
+  },
+  "scripts": {
+    "start": "npm run build && node bin/serve.js",
+    "build": "node bin/build.js",
+    "demo": "node bin/housing-kit.js check",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "npm run build && node tests/browser.js"
+  },
+  "dependencies": {
+    "polygon-clipping": "0.15.7",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright": "1.65.1",
+    "prettier": "3.6.2"
+  }
+}
